@@ -17,4 +17,4 @@ requests
 beautifulsoup4
 boto3
 emoji
-sentry-sdk[django]
+sentry-sdk>=3.0,<4

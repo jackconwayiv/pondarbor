@@ -433,10 +433,34 @@ if _sentry_dsn and not DEBUG:
     except ValueError:
         _sentry_traces_sample_rate = 0.0
 
+    # sentry-sdk 3.x removed send_default_pii in favor of data_collection.
+    # This block roughly matches the old send_default_pii=False posture.
     sentry_sdk.init(
         dsn=_sentry_dsn,
         integrations=[DjangoIntegration()],
-        send_default_pii=False,
+        data_collection={
+            "user_info": False,
+            "http_bodies": [],
+            "graphql": {"document": False, "variables": False},
+            "gen_ai": {"inputs": False, "outputs": False},
+            "mcp": {"inputs": False, "outputs": False},
+            "database_query_data": False,
+            "queues": False,
+            "http_headers": {
+                "request": {
+                    "mode": "denylist",
+                    "terms": ["forwarded", "-ip", "remote-", "via", "-user"],
+                },
+            },
+            "cookies": {
+                "mode": "denylist",
+                "terms": ["forwarded", "-ip", "remote-", "via", "-user"],
+            },
+            "url_query_params": {
+                "mode": "denylist",
+                "terms": ["forwarded", "-ip", "remote-", "via", "-user"],
+            },
+        },
         environment=os.getenv(
             "SENTRY_ENVIRONMENT",
             "development" if DEBUG else "production",

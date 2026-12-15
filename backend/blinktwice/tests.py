@@ -1,0 +1,403 @@
+import random
+from collections import Counter
+
+from asgiref.sync import async_to_sync
+from channels.db import database_sync_to_async
+from channels.routing import URLRouter
+from channels.testing import WebsocketCommunicator
+from django.contrib.auth import get_user_model
+from django.test import TestCase, TransactionTestCase
+from rest_framework.test import APIClient
+
+from achievements.models import UserAchievement
+from blinktwice.deal import category_quotas, refill_players
+from blinktwice.models import (
+    BlinkTwiceGameResult,
+    BlinkTwicePlayer,
+    BlinkTwicePrompt,
+    BlinkTwiceSession,
+    BlinkTwiceSessionPlacement,
+    BlinkTwiceUserStats,
+    BlinkTwiceWord,
+)
+from blinktwice.presence import adjust_player_connection
+from blinktwice.routing import websocket_urlpatterns
+
+User = get_user_model()
+
+CATEGORIES = ("glue", "verb", "noun", "adjective")
+
+
+def _seed_words(per_category: int = 40) -> None:
+    BlinkTwiceWord.objects.bulk_create(
+        [
+            BlinkTwiceWord(text=f"{cat}{i}", category=cat)
+            for cat in CATEGORIES
+            for i in range(per_category)
+        ]
+    )
+
+
+def _seed_prompts(n: int = 6) -> None:
+    BlinkTwicePrompt.objects.bulk_create(
+        [BlinkTwicePrompt(text=f"Prompt number {i}") for i in range(n)]
+    )
+
+
+class ConsumerPresenceTests(TransactionTestCase):
+    def test_ws_requires_token_and_tracks_connection_count(self):
+        session = BlinkTwiceSession.objects.create(short_code="WSWS")
+        player = BlinkTwicePlayer.objects.create(session=session, display_name="A", avatar_emoji="🦊")
+        app = URLRouter(websocket_urlpatterns)
+
+        async def run():
+            anon = WebsocketCommunicator(app, "/api/v1/blinktwice/ws/session/WSWS/")
+            connected, _ = await anon.connect()
+            self.assertFalse(connected)
+
+            comm = WebsocketCommunicator(
+                app, f"/api/v1/blinktwice/ws/session/WSWS/?player_token={player.player_secret}"
+            )
+            connected, _ = await comm.connect()
+            self.assertTrue(connected)
+            hello = await comm.receive_json_from()
+            self.assertEqual(hello["type"], "connected")
+            count = await database_sync_to_async(
+                lambda: BlinkTwicePlayer.objects.get(id=player.id).connection_count
+            )()
+            self.assertEqual(count, 1)
+            await comm.disconnect()
+
+        async_to_sync(run)()
+        self.assertEqual(BlinkTwicePlayer.objects.get(id=player.id).connection_count, 0)
+
+
+class SeedCommandTests(TestCase):
+    def test_seed_dedupes_and_is_idempotent(self):
+        from django.core.management import call_command
+
+        from blinktwice.management.commands.seed_blinktwice_content import dedupe_word_bank
+
+        kept, dropped = dedupe_word_bank({"glue": ["the", "run"], "verb": ["run", "hide"]})
+        self.assertEqual(kept, [("glue", "the"), ("glue", "run"), ("verb", "hide")])
+        self.assertEqual(dropped, [("verb", "run")])
+
+        from blinktwice.seed_data import PROMPTS, WORD_BANK
+
+        expected_words, _ = dedupe_word_bank(WORD_BANK)
+        expected_prompts = len({p.strip() for p in PROMPTS if p.strip()})
+
+        call_command("seed_blinktwice_content", stdout=open("/dev/null", "w"))
+        words = BlinkTwiceWord.objects.count()
+        prompts = BlinkTwicePrompt.objects.count()
+        self.assertEqual(words, len(expected_words))
+        self.assertEqual(prompts, expected_prompts)
+        call_command("seed_blinktwice_content", stdout=open("/dev/null", "w"))
+        self.assertEqual(BlinkTwiceWord.objects.count(), words)
+        self.assertEqual(BlinkTwicePrompt.objects.count(), prompts)
+
+
+class BlinkTwiceGameTestBase(TestCase):
+    def setUp(self):
+        random.seed(1234)
+        _seed_words()
+        _seed_prompts()
+        self.host_user = User.objects.create_user(email="host@example.com", password="secret12345")
+        self.host_user.account_status = User.AccountStatus.APPROVED
+        self.host_user.save(update_fields=["account_status"])
+        self.client = APIClient()
+        self.client.force_authenticate(self.host_user)
+        self.tokens: dict[int, str] = {}
+
+    def _create_room(self, *, guests: int = 2, round_count: int | None = None) -> str:
+        body = {"display_name": "Host"}
+        if round_count is not None:
+            body["round_count"] = round_count
+        res = self.client.post("/api/v1/blinktwice/sessions/", body, format="json")
+        self.assertEqual(res.status_code, 201, res.content)
+        data = res.json()
+        self.code = data["short_code"]
+        self.host_secret = data["host_secret"]
+        self.host_player_id = data["player"]["id"]
+        self.tokens[self.host_player_id] = data["player_secret"]
+        guest_client = APIClient()
+        for i in range(guests):
+            joined = guest_client.post(
+                f"/api/v1/blinktwice/sessions/{self.code}/join/",
+                {"display_name": f"Guest {i}"},
+                format="json",
+            )
+            self.assertEqual(joined.status_code, 201, joined.content)
+            self.tokens[joined.json()["player"]["id"]] = joined.json()["player_secret"]
+        return self.code
+
+    def _connect_all(self) -> None:
+        BlinkTwicePlayer.objects.filter(session__short_code=self.code).update(connection_count=1)
+
+    def _action(self, payload: dict, *, player_id: int | None = None, host: bool = False):
+        headers = {}
+        if player_id is not None:
+            headers["HTTP_X_BLINKTWICE_PLAYER_TOKEN"] = self.tokens[player_id]
+        if host:
+            headers["HTTP_X_BLINKTWICE_HOST_TOKEN"] = self.host_secret
+        return self.client.post(
+            f"/api/v1/blinktwice/sessions/{self.code}/action/", payload, format="json", **headers
+        )
+
+    def _start(self):
+        self._connect_all()
+        res = self._action({"type": "start_game"}, host=True)
+        self.assertEqual(res.status_code, 200, res.content)
+        return res.json()
+
+    def _session(self) -> BlinkTwiceSession:
+        return BlinkTwiceSession.objects.get(short_code=self.code)
+
+    def _ps(self, player_id: int) -> dict:
+        return self._session().state["players"][str(player_id)]
+
+    def _player_ids(self) -> list[int]:
+        return list(
+            BlinkTwicePlayer.objects.filter(session__short_code=self.code)
+            .order_by("seat_order", "id")
+            .values_list("id", flat=True)
+        )
+
+    def _place_and_submit(self, player_id: int) -> None:
+        tile = self._ps(player_id)["pool"][0]
+        res = self._action(
+            {"type": "move_tile", "tile_id": tile["id"], "destination": "board", "x": 0.5, "y": 0.5},
+            player_id=player_id,
+        )
+        self.assertEqual(res.status_code, 200, res.content)
+        res = self._action({"type": "submit_note"}, player_id=player_id)
+        self.assertEqual(res.status_code, 200, res.content)
+
+    def _compose_and_read_all(self) -> None:
+        for pid in self._player_ids():
+            self._place_and_submit(pid)
+        self.assertEqual(self._session().status, BlinkTwiceSession.Status.READING)
+        while self._session().status == BlinkTwiceSession.Status.READING:
+            reader = self._session().state["reading_player_id"]
+            res = self._action({"type": "pass_reading"}, player_id=reader)
+            self.assertEqual(res.status_code, 200, res.content)
+        self.assertEqual(self._session().status, BlinkTwiceSession.Status.RANKING)
+
+
+class CreateJoinStartTests(BlinkTwiceGameTestBase):
+    def test_create_join_start(self):
+        self._create_room(guests=2)
+        session = self._session()
+        self.assertEqual(session.status, BlinkTwiceSession.Status.LOBBY)
+        self.assertEqual(session.players.count(), 3)
+        self.assertEqual(session.state["host_player_id"], self.host_player_id)
+
+        res = self._action({"type": "start_game"})
+        self.assertEqual(res.status_code, 403)
+
+        body = self._start()
+        self.assertEqual(body["status"], "compose")
+        self.assertTrue(body["state"]["prompt_text"])
+        session = self._session()
+        self.assertEqual(session.current_round, 1)
+        for pid in self._player_ids():
+            self.assertEqual(len(self._ps(pid)["pool"]), 28)
+
+    def test_start_requires_three_players(self):
+        self._create_room(guests=1)
+        self._connect_all()
+        res = self._action({"type": "start_game"}, host=True)
+        self.assertEqual(res.status_code, 400)
+
+    def test_hand_hides_other_pools(self):
+        self._create_room(guests=2)
+        self._start()
+        pid = self._player_ids()[1]
+        res = self.client.get(
+            f"/api/v1/blinktwice/sessions/{self.code}/hand/",
+            HTTP_X_BLINKTWICE_PLAYER_TOKEN=self.tokens[pid],
+        )
+        self.assertEqual(res.status_code, 200)
+        state = res.json()["state"]
+        self.assertEqual(len(state["you"]["pool"]), 28)
+        for other in state["players"].values():
+            self.assertNotIn("pool", other)
+            self.assertIsNone(other["board"])
+
+
+class DealTests(BlinkTwiceGameTestBase):
+    def test_quotas_seven_each_for_28(self):
+        self.assertEqual(category_quotas(28), {c: 7 for c in CATEGORIES})
+        self.assertEqual(category_quotas(30), {"glue": 8, "verb": 8, "noun": 7, "adjective": 7})
+        self._create_room(guests=2)
+        self._start()
+        for pid in self._player_ids():
+            counts = Counter(t["category"] for t in self._ps(pid)["pool"])
+            self.assertEqual(counts, Counter({c: 7 for c in CATEGORIES}))
+
+    def test_glue_unique_per_player(self):
+        self._create_room(guests=3)
+        self._start()
+        for pid in self._player_ids():
+            glue_ids = [t["id"] for t in self._ps(pid)["pool"] if t["category"] == "glue"]
+            self.assertEqual(len(glue_ids), len(set(glue_ids)))
+
+    def test_non_glue_unique_across_players(self):
+        self._create_room(guests=3)
+        self._start()
+        seen: list[int] = []
+        for pid in self._player_ids():
+            seen.extend(t["id"] for t in self._ps(pid)["pool"] if t["category"] != "glue")
+        self.assertEqual(len(seen), len(set(seen)))
+
+    def test_least_dealt_tier_first(self):
+        BlinkTwiceWord.objects.filter(category="noun").update(times_dealt=5)
+        fresh = list(
+            BlinkTwiceWord.objects.filter(category="noun").order_by("id")[:7].values_list("id", flat=True)
+        )
+        BlinkTwiceWord.objects.filter(id__in=fresh).update(times_dealt=0)
+        state: dict = {"players": {}}
+        refill_players(state, [1], 28)
+        nouns = {t["id"] for t in state["players"]["1"]["pool"] if t["category"] == "noun"}
+        self.assertEqual(nouns, set(fresh))
+        self.assertEqual(
+            BlinkTwiceWord.objects.filter(id__in=fresh, times_dealt=1).count(), len(fresh)
+        )
+
+
+class ComposeTests(BlinkTwiceGameTestBase):
+    def test_submit_needs_at_least_one_tile(self):
+        self._create_room(guests=2)
+        self._start()
+        pid = self._player_ids()[0]
+        res = self._action({"type": "submit_note"}, player_id=pid)
+        self.assertEqual(res.status_code, 400)
+        self._place_and_submit(pid)
+        ps = self._ps(pid)
+        self.assertTrue(ps["submitted"])
+        word = BlinkTwiceWord.objects.get(id=ps["board"][0]["id"])
+        self.assertEqual(word.times_submitted, 1)
+
+    def test_board_locked_after_submit_but_trash_open(self):
+        self._create_room(guests=2)
+        self._start()
+        pid = self._player_ids()[0]
+        self._place_and_submit(pid)
+        board_tile = self._ps(pid)["board"][0]
+        res = self._action(
+            {"type": "move_tile", "tile_id": board_tile["id"], "destination": "pool"}, player_id=pid
+        )
+        self.assertEqual(res.status_code, 400)
+        pool_tile = self._ps(pid)["pool"][0]
+        res = self._action(
+            {"type": "move_tile", "tile_id": pool_tile["id"], "destination": "trash"}, player_id=pid
+        )
+        self.assertEqual(res.status_code, 200, res.content)
+        self.assertEqual(self._ps(pid)["trash"][0]["id"], pool_tile["id"])
+
+    def test_majority_skip(self):
+        self._create_room(guests=3)
+        self._start()
+        pids = self._player_ids()
+        first_prompt_id = self._session().state["prompt_id"]
+        tile = self._ps(pids[3])["pool"][0]
+        self._action(
+            {"type": "move_tile", "tile_id": tile["id"], "destination": "board", "x": 0.1, "y": 0.1},
+            player_id=pids[3],
+        )
+
+        for pid in pids[:2]:
+            res = self._action({"type": "vote_skip_prompt"}, player_id=pid)
+            self.assertEqual(res.status_code, 200, res.content)
+        self.assertEqual(self._session().state["prompt_id"], first_prompt_id)
+        self.assertEqual(res.json()["state"]["skip_votes_needed"], 3)
+
+        res = self._action({"type": "vote_skip_prompt"}, player_id=pids[2])
+        self.assertEqual(res.status_code, 200, res.content)
+        state = self._session().state
+        self.assertNotEqual(state["prompt_id"], first_prompt_id)
+        self.assertEqual(state["skip_votes"], [])
+        self.assertEqual(BlinkTwicePrompt.objects.get(id=first_prompt_id).times_skipped, 1)
+        self.assertEqual(self._ps(pids[3])["board"], [])
+        self.assertEqual(len(self._ps(pids[3])["pool"]), 28)
+
+    def test_paused_player_excluded_from_submit_quorum(self):
+        self._create_room(guests=3)
+        self._start()
+        pids = self._player_ids()
+        session = self._session()
+        adjust_player_connection(session.id, pids[3], -1)
+        for pid in pids[:3]:
+            self._place_and_submit(pid)
+        self.assertEqual(self._session().status, BlinkTwiceSession.Status.READING)
+
+
+class RankingTests(BlinkTwiceGameTestBase):
+    def test_ranking_points_three_two_one(self):
+        self._create_room(guests=3)
+        self._start()
+        self._compose_and_read_all()
+        a, b, c, d = self._player_ids()
+        rankings = {a: [b, c, d], b: [c, a, d], c: [b, a, d], d: [b, c, a]}
+        for pid, places in rankings.items():
+            res = self._action({"type": "submit_ranking", "places": places}, player_id=pid)
+            self.assertEqual(res.status_code, 200, res.content)
+        scores = dict(
+            BlinkTwicePlayer.objects.filter(session__short_code=self.code).values_list("id", "score")
+        )
+        self.assertEqual(scores, {a: 2 + 2 + 1, b: 3 + 3 + 3, c: 2 + 3 + 2, d: 1 + 1 + 1})
+        session = self._session()
+        self.assertEqual(session.status, BlinkTwiceSession.Status.COMPOSE)
+        self.assertEqual(session.current_round, 2)
+        for pid in (a, b, c, d):
+            ps = self._ps(pid)
+            self.assertEqual(ps["board"], [])
+            self.assertEqual(len(ps["pool"]), 28)
+
+    def test_adaptive_three_player_ranks_two_places(self):
+        self._create_room(guests=2)
+        self._start()
+        self._compose_and_read_all()
+        a, b, c = self._player_ids()
+        hand = self.client.get(
+            f"/api/v1/blinktwice/sessions/{self.code}/hand/",
+            HTTP_X_BLINKTWICE_PLAYER_TOKEN=self.tokens[a],
+        ).json()
+        self.assertEqual(hand["state"]["you"]["rank_places"], 2)
+        res = self._action({"type": "submit_ranking", "places": [b]}, player_id=a)
+        self.assertEqual(res.status_code, 400)
+        res = self._action({"type": "submit_ranking", "places": [a, b]}, player_id=a)
+        self.assertEqual(res.status_code, 400)
+        for pid, places in {a: [b, c], b: [a, c], c: [b, a]}.items():
+            res = self._action({"type": "submit_ranking", "places": places}, player_id=pid)
+            self.assertEqual(res.status_code, 200, res.content)
+        scores = dict(
+            BlinkTwicePlayer.objects.filter(session__short_code=self.code).values_list("id", "score")
+        )
+        self.assertEqual(scores, {a: 3 + 2, b: 3 + 3, c: 2 + 2})
+
+    def test_final_round_ends_with_placements_and_achievements(self):
+        self._create_room(guests=2, round_count=1)
+        self._start()
+        self._compose_and_read_all()
+        a, b, c = self._player_ids()
+        for pid, places in {a: [b, c], b: [a, c], c: [a, b]}.items():
+            self._action({"type": "submit_ranking", "places": places}, player_id=pid)
+        session = self._session()
+        self.assertEqual(session.status, BlinkTwiceSession.Status.ENDED)
+        self.assertEqual(session.ended_reason, "completed")
+        self.assertEqual(BlinkTwiceSessionPlacement.objects.filter(session=session).count(), 3)
+        result = BlinkTwiceGameResult.objects.get(session=session)
+        self.assertEqual(result.winner_player_id, a)
+        stats = BlinkTwiceUserStats.objects.get(user=self.host_user)
+        self.assertEqual(stats.games_completed, 1)
+        self.assertEqual(stats.gold_medals, 1)
+        self.assertEqual(stats.round_golds, 1)
+        self.assertEqual(stats.notes_submitted, 1)
+        self.host_user.profile.refresh_from_db()
+        self.assertTrue(self.host_user.profile.blinktwice_completed_session)
+        self.assertTrue(
+            UserAchievement.objects.filter(
+                user=self.host_user, achievement__slug="blinktwice_prime_suspect"
+            ).exists()
+        )

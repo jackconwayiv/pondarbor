@@ -35,12 +35,14 @@ const HOME_PURPOSE_BLURB =
 
 const GUEST_HOME_APPS: AppNavItem[] = [
   { to: "/whatif", emoji: "🎲", label: "WhatIf", blurb: "" },
+  { to: "/blinktwice", emoji: "👀", label: "Blink Twice", blurb: "" },
   { to: "/about", emoji: "🐢", label: "About", blurb: "" },
 ];
 
 const GAME_HOME_PATHS = new Set([
   "/clicker",
   "/whatif",
+  "/blinktwice",
   "/estates",
   "/qff",
   "/harbor",

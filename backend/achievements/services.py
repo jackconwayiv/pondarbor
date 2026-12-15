@@ -11,6 +11,10 @@ Policy (aligned with planning doc):
   room had >= 3 WhatIfPlayer rows (seats, including paused). Unlock once for that user.
 - **WhatIf Dece Proposer**: user proposed questions that staff approved; count approved non-deleted rows with
   `proposed_by_id`; unlock at >= 5. Evaluated when a proposal transitions to approved (no bulk backfill).
+- **Blink Twice Key Witness**: logged-in seat in >= 5 ENDED Blink Twice sessions that actually started
+  (stale abandoned lobbies do not count).
+- **Blink Twice Prime Suspect**: unique leader after the final round (BlinkTwiceGameResult with a
+  non-null `winner_user`) in a room with >= 3 seats.
 """
 
 from __future__ import annotations
@@ -29,6 +33,8 @@ SLUG_TOWN_CRIER = "town_crier"
 SLUG_WHATIF_WIZ = "whatif_wiz"
 SLUG_WHATIF_WARRIOR = "whatif_warrior"
 SLUG_WHATIF_DECE_PROPOSER = "whatif_dece_proposer"
+SLUG_BLINKTWICE_KEY_WITNESS = "blinktwice_key_witness"
+SLUG_BLINKTWICE_PRIME_SUSPECT = "blinktwice_prime_suspect"
 SLUG_PONDCLICKER_TIER_1 = "pondclicker_tier_1_pond"
 SLUG_PONDCLICKER_TIER_2 = "pondclicker_tier_2_pond"
 SLUG_PONDCLICKER_TIER_3 = "pondclicker_tier_3_pond"
@@ -170,6 +176,8 @@ TOWN_CRIER_MIN_PUBLIC = 10
 WHATIF_WIZ_MIN_PLAYERS = 3
 WHATIF_WARRIOR_MIN_SESSIONS = 5
 WHATIF_DECE_PROPOSER_MIN_APPROVED = 5
+BLINKTWICE_KEY_WITNESS_MIN_SESSIONS = 5
+BLINKTWICE_PRIME_SUSPECT_MIN_PLAYERS = 3
 SHARING_IS_CARING_MIN_ITEMS = 5
 TASTY_PLANS_MIN_FILLED_SLOTS = 14
 SMORGASBORD_MIN_MEALS = 20
@@ -838,6 +846,56 @@ def evaluate_after_whatif_session_ended(session_id: int) -> None:
     )
 
 
+def _count_ended_blinktwice_sessions_for_user(user_id: int) -> int:
+    from blinktwice.models import BlinkTwiceSession
+
+    return (
+        BlinkTwiceSession.objects.filter(
+            status=BlinkTwiceSession.Status.ENDED,
+            current_round__gte=1,
+            players__user_id=user_id,
+        )
+        .distinct()
+        .count()
+    )
+
+
+def evaluate_blinktwice_key_witness_for_user(user_id: int) -> None:
+    if _count_ended_blinktwice_sessions_for_user(user_id) >= BLINKTWICE_KEY_WITNESS_MIN_SESSIONS:
+        _try_unlock(user_id, SLUG_BLINKTWICE_KEY_WITNESS)
+
+
+def evaluate_after_blinktwice_session_ended(session_id: int) -> None:
+    """
+    Call whenever a Blink Twice session transitions to ENDED.
+    Key Witness: re-check every linked participant. Prime Suspect: only with a logged-in unique winner.
+    """
+    from blinktwice.models import BlinkTwiceGameResult, BlinkTwicePlayer, BlinkTwiceSession
+
+    session = BlinkTwiceSession.objects.filter(pk=session_id).first()
+    if session is None or session.status != BlinkTwiceSession.Status.ENDED:
+        return
+
+    player_user_ids = list(
+        BlinkTwicePlayer.objects.filter(session_id=session_id, user_id__isnull=False)
+        .values_list("user_id", flat=True)
+        .distinct()
+    )
+    for uid in player_user_ids:
+        evaluate_blinktwice_key_witness_for_user(uid)
+
+    result = BlinkTwiceGameResult.objects.filter(session_id=session_id).first()
+    if result is None or result.winner_user_id is None:
+        return
+    if BlinkTwicePlayer.objects.filter(session_id=session_id).count() < BLINKTWICE_PRIME_SUSPECT_MIN_PLAYERS:
+        return
+    _try_unlock(
+        result.winner_user_id,
+        SLUG_BLINKTWICE_PRIME_SUSPECT,
+        context={"session_id": session_id},
+    )
+
+
 def achievement_rows_for_user(
     user,
     *,
@@ -906,6 +964,13 @@ def backfill_all_achievements() -> None:
                 SLUG_WHATIF_WIZ,
                 context={"session_id": result.session_id},
             )
+
+    from blinktwice.models import BlinkTwiceSession
+
+    for session_id in BlinkTwiceSession.objects.filter(
+        status=BlinkTwiceSession.Status.ENDED, current_round__gte=1
+    ).values_list("pk", flat=True):
+        evaluate_after_blinktwice_session_ended(session_id)
 
     for inst in MealPlanInstance.objects.iterator():
         if _filled_meal_instance_slot_count(inst.pk) >= TASTY_PLANS_MIN_FILLED_SLOTS:

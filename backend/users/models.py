@@ -88,6 +88,8 @@ class Profile(models.Model):
     )
     # Set when the user has finished at least one WhatIf session (any role).
     whatif_completed_session = models.BooleanField(default=False)
+    # Set when the user has finished at least one Blink Twice game (gates the Lifetime tab).
+    blinktwice_completed_session = models.BooleanField(default=False)
     meal_week_starts_on = models.PositiveSmallIntegerField(
         choices=MealWeekStartsOn.choices,
         default=MealWeekStartsOn.MONDAY,

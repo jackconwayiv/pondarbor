@@ -86,6 +86,10 @@ const WhatIfAdminPage = lazy(() => import("./whatif/WhatIfAdminPage"));
 const WhatIfLobbyPage = lazy(() => import("./whatif/WhatIfLobbyPage"));
 const WhatIfPlayPage = lazy(() => import("./whatif/WhatIfPlayPage"));
 const WhatIfHandPage = lazy(() => import("./whatif/WhatIfHandPage"));
+const BlinkTwiceEntryPage = lazy(() => import("./blinktwice/BlinkTwiceEntryPage"));
+const BlinkTwiceLobbyPage = lazy(() => import("./blinktwice/BlinkTwiceLobbyPage"));
+const BlinkTwicePlayPage = lazy(() => import("./blinktwice/BlinkTwicePlayPage"));
+const BlinkTwiceAdminPage = lazy(() => import("./blinktwice/BlinkTwiceAdminPage"));
 const QffLayout = lazy(() => import("./qff/QffLayout"));
 const QffLobbyPage = lazy(() => import("./qff/QffLobbyPage"));
 const QffPlayersHandbookPage = lazy(
@@ -684,6 +688,15 @@ export const router = createAppRouter([
           },
           { path: "play/:code", element: lazyRouteElement(<WhatIfPlayPage />) },
           { path: "hand/:code", element: lazyRouteElement(<WhatIfHandPage />) },
+        ],
+      },
+      {
+        path: "blinktwice",
+        children: [
+          { index: true, element: lazyRouteElement(<BlinkTwiceEntryPage />) },
+          { path: "admin", element: lazyRouteElement(<BlinkTwiceAdminPage />) },
+          { path: "lobby/:code", element: lazyRouteElement(<BlinkTwiceLobbyPage />) },
+          { path: "play/:code", element: lazyRouteElement(<BlinkTwicePlayPage />) },
         ],
       },
       {

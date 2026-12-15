@@ -325,6 +325,16 @@ export default function StaffPage() {
                     textDecoration="underline"
                     color="fg"
                   >
+                    <RouterLink to="/blinktwice/admin">
+                      Blink Twice word &amp; prompt admin
+                    </RouterLink>
+                  </ChakraLink>
+                  <ChakraLink
+                    asChild
+                    fontSize="sm"
+                    textDecoration="underline"
+                    color="fg"
+                  >
                     <RouterLink to="/staff/zodiac">
                       Zodiackary chart import
                     </RouterLink>

@@ -8,6 +8,7 @@ export type GameNavItem = {
 export const GAME_NAV_ITEMS: GameNavItem[] = [
   { to: "/clicker", label: "PondClicker", emoji: "🪷" },
   { to: "/whatif", label: "WhatIf", emoji: "🎲" },
+  { to: "/blinktwice", label: "Blink Twice", emoji: "👀" },
   { to: "/estates", label: "Estates", emoji: "🏰" },
   {
     to: "/qff",

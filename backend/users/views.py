@@ -114,6 +114,7 @@ def serialize_me(user):
             "timezone": profile.timezone,
             "birth_date": profile.birth_date,
             "whatif_completed_session": profile.whatif_completed_session,
+            "blinktwice_completed_session": profile.blinktwice_completed_session,
             "meal_week_starts_on": profile.meal_week_starts_on,
             "meal_crud_partner_id": profile.meal_crud_partner_id,
             "meal_crud_partner_label": meal_crud_partner_label_for_profile(profile),

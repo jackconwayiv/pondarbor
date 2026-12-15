@@ -10,6 +10,7 @@ const CATEGORY_META: Record<string, { label: string; emoji: string; to: string }
   meal: { label: "Meal Maestro", emoji: "🧑‍🍳", to: "/meal" },
   scorenado: { label: "Scorenado", emoji: "♣️", to: "/scorenado" },
   whatif: { label: "WhatIf", emoji: "🎲", to: "/whatif" },
+  blinktwice: { label: "Blink Twice", emoji: "👀", to: "/blinktwice" },
   pondclicker: { label: "PondClicker", emoji: "🪷", to: "/clicker" },
   estates: { label: "Estates", emoji: "🏰", to: "/estates" },
   onboarding: { label: "Pond Arbor", emoji: "👋", to: "/" },

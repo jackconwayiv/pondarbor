@@ -35,6 +35,7 @@ STARABLE_HOME_APP_PATHS = frozenset(
         "/scorenado",
         "/clicker",
         "/whatif",
+        "/blinktwice",
         "/estates",
         "/qff",
         "/harbor",
@@ -102,6 +103,7 @@ class ProfileSerializer(serializers.Serializer):
     timezone = serializers.CharField(allow_blank=True)
     birth_date = serializers.DateField(allow_null=True)
     whatif_completed_session = serializers.BooleanField()
+    blinktwice_completed_session = serializers.BooleanField()
     meal_week_starts_on = serializers.IntegerField()
     meal_crud_partner_id = serializers.IntegerField(allow_null=True, required=False)
     meal_crud_partner_label = serializers.CharField(allow_blank=True, required=False)

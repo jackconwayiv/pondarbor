@@ -12,6 +12,8 @@ export type Profile = {
   birth_date: string | null;
   /** True after the user has finished at least one WhatIf session (server-set). */
   whatif_completed_session?: boolean;
+  /** True after the user has finished at least one Blink Twice game (server-set). */
+  blinktwice_completed_session?: boolean;
   /** Python weekday: Monday=0 … Sunday=6 */
   meal_week_starts_on: number;
   meal_crud_partner_id: number | null;

@@ -8,6 +8,7 @@ urlpatterns = [
     path("quotes/", include("quotes.urls")),
     path("friends/", include("friends.urls")),
     path("whatif/", include("whatif.urls")),
+    path("blinktwice/", include("blinktwice.urls")),
     path("clicker/", include("clicker.urls")),
     path("clicker2/", include("clicker.clicker2_urls")),
     path("achievements/", include("achievements.urls")),

@@ -1,0 +1,701 @@
+import { Box, Collapsible, Heading, HStack, SimpleGrid, Stack, Text } from "@chakra-ui/react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate, useParams } from "react-router";
+
+import PondButton from "../PondButton";
+import { APP_TEXT_SIZES } from "../theme/typography";
+import {
+  BlinkTwiceRoomNotFoundError,
+  BlinkTwiceSeatNotFoundError,
+  clearPlayerToken,
+  loadHostToken,
+  loadPlayerToken,
+  postBlinkTwiceAction,
+} from "./api";
+import {
+  BlinkTwiceAvatar,
+  BlinkTwiceBanner,
+  BlinkTwiceCard,
+  BlinkTwiceError,
+  BlinkTwiceRoomCode,
+  BlinkTwiceShell,
+} from "./BlinkTwiceBits";
+import BlinkTwiceComposePhase, { type TilePlacement } from "./BlinkTwiceComposePhase";
+import {
+  PLACE_LABELS,
+  PLACE_MEDALS,
+  ROUND_POINTS,
+  applyLocalTileMove,
+  formatPoints,
+  isInGameStatus,
+} from "./blinktwiceUi";
+import { MagnetBoardView } from "./MagnetBoard";
+import type {
+  BlinkTwiceAction,
+  BlinkTwiceBoardTile,
+  BlinkTwiceGameState,
+  BlinkTwicePlayer,
+  BlinkTwiceSessionState,
+  BlinkTwiceTileZone,
+  BlinkTwiceYouState,
+} from "./types";
+import { useBlinkTwiceSessionSync } from "./useBlinkTwiceSessionSync";
+import "./blinktwice.css";
+
+function newerOrEqual(next: BlinkTwiceSessionState, cur: BlinkTwiceSessionState | null) {
+  return !cur || next.state_version >= cur.state_version;
+}
+
+function seatStatusIcon(p: BlinkTwicePlayer, session: BlinkTwiceSessionState): string {
+  if (p.host_paused) return "⏸️";
+  if (!p.connected && isInGameStatus(session.status)) return "📵";
+  const ps = session.state.players[String(p.id)];
+  if (session.status === "compose") return ps?.submitted ? "✅" : "✍️";
+  if (session.status === "reading") {
+    if (session.state.reading_player_id === p.id) return "📣";
+    return ps?.passed_reading ? "✔️" : "";
+  }
+  if (session.status === "ranking") return ps?.ranked ? "✅" : "🤔";
+  return "";
+}
+
+function PromptCard({ game }: { game: BlinkTwiceGameState }) {
+  return (
+    <BlinkTwiceCard bg="#fffdf6" borderColor="#e0d6bf">
+      <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted" textTransform="uppercase" letterSpacing="0.1em">
+        Round {game.round} of {game.round_count}
+      </Text>
+      <Text fontFamily="Georgia, 'Times New Roman', serif" fontSize={{ base: "lg", md: "xl" }} fontWeight="bold" lineHeight="short">
+        {game.prompt_text ?? "…"}
+      </Text>
+    </BlinkTwiceCard>
+  );
+}
+
+function ScoreStrip({ session, youId }: { session: BlinkTwiceSessionState; youId: number }) {
+  return (
+    <HStack gap="1" flexWrap="wrap">
+      {session.players.map((p) => (
+        <HStack
+          key={p.id}
+          gap="1"
+          px="2"
+          py="1"
+          borderRadius="full"
+          borderWidth="1px"
+          borderColor={p.id === youId ? "lilypad.solid" : "border"}
+          bg="bg"
+          opacity={p.paused ? 0.6 : 1}
+        >
+          <BlinkTwiceAvatar player={p} size="1.25rem" />
+          <Text fontSize="xs" fontWeight="medium" maxW="6rem" truncate>
+            {p.display_name}
+          </Text>
+          <Text fontSize="xs" fontWeight="bold">
+            {p.score}
+          </Text>
+          <Text fontSize="xs" aria-hidden>
+            {seatStatusIcon(p, session)}
+          </Text>
+        </HStack>
+      ))}
+    </HStack>
+  );
+}
+
+function NoteCard({
+  player,
+  tiles,
+  footer,
+}: {
+  player?: BlinkTwicePlayer;
+  tiles: BlinkTwiceBoardTile[];
+  footer?: string;
+}) {
+  return (
+    <Stack gap="1">
+      {player ? (
+        <HStack gap="1">
+          <BlinkTwiceAvatar player={player} size="1.25rem" />
+          <Text fontSize={APP_TEXT_SIZES.helper} fontWeight="semibold">
+            {player.display_name}
+          </Text>
+          {footer ? (
+            <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
+              · {footer}
+            </Text>
+          ) : null}
+        </HStack>
+      ) : null}
+      <MagnetBoardView tiles={tiles} />
+    </Stack>
+  );
+}
+
+function LastRoundCard({
+  game,
+  byId,
+}: {
+  game: BlinkTwiceGameState;
+  byId: Map<number, BlinkTwicePlayer>;
+}) {
+  const [open, setOpen] = useState(false);
+  const last = game.last_round;
+  if (!last) return null;
+  const scored = Object.entries(last.points)
+    .map(([pid, pts]) => ({ player: byId.get(Number(pid)), pts }))
+    .filter((r) => r.player && r.pts > 0)
+    .sort((a, b) => b.pts - a.pts);
+  return (
+    <BlinkTwiceCard>
+      <Collapsible.Root open={open} onOpenChange={(d) => setOpen(d.open)}>
+        <HStack justify="space-between" gap="2">
+          <Stack gap="0" minW={0}>
+            <Text fontWeight="semibold" fontSize={APP_TEXT_SIZES.body}>
+              Round {last.round} results
+            </Text>
+            <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
+              {scored.length > 0
+                ? scored.map((r) => `${r.player!.display_name} +${r.pts}`).join(" · ")
+                : "No points awarded."}
+            </Text>
+          </Stack>
+          <Collapsible.Trigger asChild>
+            <PondButton size="xs" variant="outline" colorPalette="sky">
+              {open ? "Hide notes" : "Show notes"}
+            </PondButton>
+          </Collapsible.Trigger>
+        </HStack>
+        <Collapsible.Content>
+          <Stack gap="3" pt="2">
+            {last.prompt_text ? (
+              <Text fontSize={APP_TEXT_SIZES.helper} fontStyle="italic">
+                “{last.prompt_text}”
+              </Text>
+            ) : null}
+            {Object.entries(last.boards).map(([pid, tiles]) => (
+              <NoteCard
+                key={pid}
+                player={byId.get(Number(pid))}
+                tiles={tiles}
+                footer={formatPoints(last.points[pid] ?? 0)}
+              />
+            ))}
+          </Stack>
+        </Collapsible.Content>
+      </Collapsible.Root>
+    </BlinkTwiceCard>
+  );
+}
+
+function ReadingPhase({
+  game,
+  you,
+  byId,
+  busy,
+  onPass,
+}: {
+  game: BlinkTwiceGameState;
+  you: BlinkTwiceYouState;
+  byId: Map<number, BlinkTwicePlayer>;
+  busy: boolean;
+  onPass: () => void;
+}) {
+  const readerId = game.reading_player_id;
+  const reader = readerId != null ? byId.get(readerId) : undefined;
+  const yourTurn = readerId === you.player_id;
+  const alreadyRead = Object.entries(game.players)
+    .filter(([pid, ps]) => ps.board && Number(pid) !== you.player_id)
+    .map(([pid, ps]) => ({ player: byId.get(Number(pid)), tiles: ps.board! }));
+
+  return (
+    <Stack gap="2">
+      {yourTurn ? (
+        <>
+          <BlinkTwiceBanner>📣 Your turn! Read your note aloud to the room.</BlinkTwiceBanner>
+          <MagnetBoardView tiles={you.board} />
+          <PondButton size="lg" loading={busy} disabled={you.paused} onClick={onPass}>
+            Done reading — pass
+          </PondButton>
+        </>
+      ) : (
+        <>
+          <BlinkTwiceCard textAlign="center" py="4">
+            <Text fontSize="2xl" aria-hidden>
+              👂
+            </Text>
+            <Text fontWeight="semibold" fontSize={APP_TEXT_SIZES.body}>
+              {reader ? `${reader.display_name} is reading…` : "Waiting for the next reader…"}
+            </Text>
+            <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
+              Listen up — you&apos;ll rank the notes next.
+            </Text>
+          </BlinkTwiceCard>
+          {you.board.length > 0 ? (
+            <Stack gap="1">
+              <Text fontSize={APP_TEXT_SIZES.helper} fontWeight="semibold">
+                {you.passed_reading ? "Your note (read)" : "Your note (coming up)"}
+              </Text>
+              <MagnetBoardView tiles={you.board} />
+            </Stack>
+          ) : null}
+        </>
+      )}
+      {alreadyRead.length > 0 ? (
+        <Stack gap="2" pt="2">
+          <Text fontSize={APP_TEXT_SIZES.helper} fontWeight="semibold" color="fg.muted">
+            Already read
+          </Text>
+          <SimpleGrid columns={2} gap="2">
+            {alreadyRead.map((r, i) => (
+              <NoteCard key={r.player?.id ?? i} player={r.player} tiles={r.tiles} />
+            ))}
+          </SimpleGrid>
+        </Stack>
+      ) : null}
+    </Stack>
+  );
+}
+
+function RankingPhase({
+  game,
+  you,
+  byId,
+  busy,
+  onSubmit,
+}: {
+  game: BlinkTwiceGameState;
+  you: BlinkTwiceYouState;
+  byId: Map<number, BlinkTwicePlayer>;
+  busy: boolean;
+  onSubmit: (places: number[]) => void;
+}) {
+  const [picks, setPicks] = useState<number[]>([]);
+  const places = you.rank_places;
+  const submitted = you.ranking != null;
+  const shown = submitted ? you.ranking ?? [] : picks;
+
+  useEffect(() => {
+    setPicks([]);
+  }, [game.round]);
+
+  function toggle(pid: number) {
+    if (submitted || you.paused) return;
+    setPicks((cur) =>
+      cur.includes(pid) ? cur.filter((x) => x !== pid) : cur.length < places ? [...cur, pid] : cur,
+    );
+  }
+
+  const pending = game.active_player_ids
+    .filter((pid) => !game.players[String(pid)]?.ranked)
+    .map((pid) => byId.get(pid)?.display_name)
+    .filter(Boolean);
+
+  return (
+    <Stack gap="2">
+      <BlinkTwiceCard>
+        {submitted ? (
+          <Text fontSize={APP_TEXT_SIZES.body}>
+            ✅ Rankings in.{" "}
+            {pending.length > 0 ? `Waiting for ${pending.join(", ")}…` : "Tallying scores…"}
+          </Text>
+        ) : places > 0 ? (
+          <Text fontSize={APP_TEXT_SIZES.body}>
+            Tap your favorite notes in order:{" "}
+            {Array.from({ length: places }, (_, i) => `${PLACE_MEDALS[i]} ${ROUND_POINTS[i]} pts`).join(" · ")}
+          </Text>
+        ) : (
+          <Text fontSize={APP_TEXT_SIZES.body}>No other notes to rank this round.</Text>
+        )}
+      </BlinkTwiceCard>
+
+      <SimpleGrid columns={{ base: 1, sm: 2 }} gap="2">
+        {you.rank_candidates.map((pid) => {
+          const tiles = game.players[String(pid)]?.board ?? [];
+          const placeIdx = shown.indexOf(pid);
+          const classes = [
+            "blinktwice-rank-card",
+            placeIdx >= 0 ? "blinktwice-rank-card--picked" : "",
+            submitted ? "blinktwice-rank-card--disabled" : "",
+          ]
+            .filter(Boolean)
+            .join(" ");
+          return (
+            <Box
+              key={pid}
+              as="button"
+              className={classes}
+              textAlign="left"
+              onClick={() => toggle(pid)}
+              aria-pressed={placeIdx >= 0}
+              aria-label={`Note by ${byId.get(pid)?.display_name ?? "player"}${placeIdx >= 0 ? `, ${PLACE_LABELS[placeIdx]} place` : ""}`}
+            >
+              {placeIdx >= 0 ? <span className="blinktwice-rank-card__badge">{PLACE_MEDALS[placeIdx]}</span> : null}
+              <NoteCard player={byId.get(pid)} tiles={tiles} />
+            </Box>
+          );
+        })}
+      </SimpleGrid>
+
+      {!submitted ? (
+        <PondButton
+          size="lg"
+          loading={busy}
+          disabled={picks.length !== places || you.paused}
+          onClick={() => onSubmit(picks)}
+        >
+          {places > 0 ? `Submit rankings (${picks.length}/${places})` : "Continue"}
+        </PondButton>
+      ) : null}
+
+      {you.board.length > 0 ? (
+        <Stack gap="1" pt="2">
+          <Text fontSize={APP_TEXT_SIZES.helper} fontWeight="semibold" color="fg.muted">
+            Your note
+          </Text>
+          <MagnetBoardView tiles={you.board} />
+        </Stack>
+      ) : null}
+    </Stack>
+  );
+}
+
+function EndedPhase({
+  session,
+  youId,
+  onExit,
+}: {
+  session: BlinkTwiceSessionState;
+  youId: number;
+  onExit: () => void;
+}) {
+  const game = session.state;
+  const winner = game.final_scores.find((r) => r.player_id === game.winner_player_id);
+  const lifetime = game.your_lifetime;
+  return (
+    <Stack gap="2">
+      <BlinkTwiceCard textAlign="center" py="3">
+        <Heading size="lg">Game over</Heading>
+        <Text fontSize={APP_TEXT_SIZES.body} color="fg.muted">
+          {game.ended_reason === "no_more_prompts"
+            ? "We ran out of prompts!"
+            : winner
+              ? `${winner.display_name} wins!`
+              : game.final_scores.length > 0
+                ? "It's a tie at the top!"
+                : ""}
+        </Text>
+      </BlinkTwiceCard>
+      <BlinkTwiceCard>
+        <Stack gap="2">
+          {game.final_scores.map((row) => (
+            <HStack
+              key={row.player_id}
+              gap="2"
+              px="2"
+              py="1"
+              borderRadius="md"
+              bg={row.player_id === youId ? "lilypad.subtle" : undefined}
+            >
+              <Text w="2rem" textAlign="center" fontSize="lg">
+                {PLACE_MEDALS[row.rank - 1] ?? `#${row.rank}`}
+              </Text>
+              <BlinkTwiceAvatar player={row} />
+              <Stack gap="0" flex="1" minW={0}>
+                <Text fontWeight="semibold" truncate>
+                  {row.display_name}
+                </Text>
+                {row.lifetime_line ? (
+                  <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted" truncate>
+                    {row.lifetime_line}
+                  </Text>
+                ) : null}
+              </Stack>
+              <Text fontWeight="bold">{formatPoints(row.score)}</Text>
+            </HStack>
+          ))}
+        </Stack>
+      </BlinkTwiceCard>
+      {lifetime?.is_personal_best_this_session ? (
+        <BlinkTwiceBanner>🎉 New personal best!</BlinkTwiceBanner>
+      ) : null}
+      <PondButton onClick={onExit}>Back to Blink Twice</PondButton>
+    </Stack>
+  );
+}
+
+function HostSeatControls({
+  session,
+  busy,
+  onTogglePause,
+}: {
+  session: BlinkTwiceSessionState;
+  busy: boolean;
+  onTogglePause: (playerId: number, paused: boolean) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const youId = session.state.you?.player_id;
+  return (
+    <BlinkTwiceCard>
+      <Collapsible.Root open={open} onOpenChange={(d) => setOpen(d.open)}>
+        <HStack justify="space-between">
+          <Text fontSize={APP_TEXT_SIZES.helper} fontWeight="semibold">
+            👑 Room creator controls
+          </Text>
+          <Collapsible.Trigger asChild>
+            <PondButton size="xs" variant="outline" colorPalette="sky">
+              {open ? "Hide" : "Manage seats"}
+            </PondButton>
+          </Collapsible.Trigger>
+        </HStack>
+        <Collapsible.Content>
+          <Stack gap="1" pt="2">
+            <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
+              Pause a player who walked away so the table doesn&apos;t wait on them.
+            </Text>
+            {session.players
+              .filter((p) => p.id !== youId)
+              .map((p) => (
+                <HStack key={p.id} gap="2" justify="space-between">
+                  <HStack gap="1" minW={0}>
+                    <BlinkTwiceAvatar player={p} size="1.25rem" />
+                    <Text fontSize={APP_TEXT_SIZES.helper} truncate>
+                      {p.display_name}
+                    </Text>
+                    <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
+                      {p.host_paused ? "paused" : p.connected ? "online" : "disconnected"}
+                    </Text>
+                  </HStack>
+                  <PondButton
+                    size="xs"
+                    variant="outline"
+                    colorPalette={p.host_paused ? "lilypad" : "nautical"}
+                    disabled={busy}
+                    onClick={() => onTogglePause(p.id, !p.host_paused)}
+                  >
+                    {p.host_paused ? "Resume" : "Pause"}
+                  </PondButton>
+                </HStack>
+              ))}
+          </Stack>
+        </Collapsible.Content>
+      </Collapsible.Root>
+    </BlinkTwiceCard>
+  );
+}
+
+export default function BlinkTwicePlayPage() {
+  const navigate = useNavigate();
+  const { code = "" } = useParams();
+  const roomCode = code.toUpperCase();
+  const playerToken = useMemo(() => loadPlayerToken(roomCode), [roomCode]);
+  const hostToken = useMemo(() => loadHostToken(roomCode), [roomCode]);
+  const [session, setSession] = useState<BlinkTwiceSessionState | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [fatal, setFatal] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [socketOpen, setSocketOpen] = useState(false);
+  const skipRefetchAtVersionRef = useRef(0);
+  const moveSeqRef = useRef(0);
+  const sessionRef = useRef(session);
+  sessionRef.current = session;
+
+  const applyState = useCallback((next: BlinkTwiceSessionState) => {
+    setSession((cur) => (newerOrEqual(next, cur) ? next : cur));
+  }, []);
+
+  useBlinkTwiceSessionSync({
+    roomCode,
+    playerToken,
+    skipRefetchAtVersionRef,
+    onConnectionChange: setSocketOpen,
+    onState: (next) => {
+      applyState(next);
+      if (next.status === "lobby") navigate(`/blinktwice/lobby/${roomCode}`, { replace: true });
+    },
+    onError: (e) => {
+      if (e instanceof BlinkTwiceSeatNotFoundError || e instanceof BlinkTwiceRoomNotFoundError) {
+        clearPlayerToken(roomCode);
+        setFatal(e.message);
+      } else {
+        setError(e instanceof Error ? e.message : "Could not load the game.");
+      }
+    },
+  });
+
+  useEffect(() => {
+    if (!error) return;
+    const t = window.setTimeout(() => setError(null), 7000);
+    return () => window.clearTimeout(t);
+  }, [error]);
+
+  async function act(action: BlinkTwiceAction, opts: { host?: boolean } = {}) {
+    setBusy(true);
+    setError(null);
+    try {
+      const next = await postBlinkTwiceAction(roomCode, action, {
+        playerToken,
+        hostToken: opts.host ? hostToken : null,
+      });
+      skipRefetchAtVersionRef.current = Math.max(skipRefetchAtVersionRef.current, next.state_version);
+      applyState(next);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Something went wrong.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function moveTile(tileId: number, destination: BlinkTwiceTileZone, placement?: TilePlacement) {
+    const seq = ++moveSeqRef.current;
+    const previous = sessionRef.current;
+    setSession((cur) => {
+      if (!cur?.state.you) return cur;
+      return {
+        ...cur,
+        state: { ...cur.state, you: applyLocalTileMove(cur.state.you, tileId, destination, placement) },
+      };
+    });
+    try {
+      const next = await postBlinkTwiceAction(
+        roomCode,
+        { type: "move_tile", tile_id: tileId, destination, ...placement },
+        { playerToken },
+      );
+      skipRefetchAtVersionRef.current = Math.max(skipRefetchAtVersionRef.current, next.state_version);
+      if (seq === moveSeqRef.current) applyState(next);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't move that word.");
+      if (seq === moveSeqRef.current && previous) setSession(previous);
+    }
+  }
+
+  if (!playerToken || fatal) {
+    return (
+      <BlinkTwiceShell>
+        <BlinkTwiceCard>
+          <Stack gap="2">
+            <Heading size="md">👀 Room {roomCode}</Heading>
+            <Text fontSize={APP_TEXT_SIZES.body}>
+              {fatal ??
+                "This device doesn't have a seat in this game. If you were playing, resume from the Blink Twice page."}
+            </Text>
+            <PondButton alignSelf="flex-start" onClick={() => navigate("/blinktwice")}>
+              Back to Blink Twice
+            </PondButton>
+          </Stack>
+        </BlinkTwiceCard>
+      </BlinkTwiceShell>
+    );
+  }
+
+  if (!session || !session.state.you) {
+    return (
+      <BlinkTwiceShell>
+        <Text fontSize={APP_TEXT_SIZES.body} color="fg.muted" p="2">
+          Loading game…
+        </Text>
+        <BlinkTwiceError message={error} />
+      </BlinkTwiceShell>
+    );
+  }
+
+  const game = session.state;
+  const you = game.you!;
+  const byId = new Map(session.players.map((p) => [p.id, p]));
+  const me = byId.get(you.player_id);
+  const inGame = isInGameStatus(session.status);
+  const isCreator = !!hostToken && game.host_player_id === you.player_id;
+
+  return (
+    <BlinkTwiceShell>
+      <HStack justify="space-between" gap="2">
+        <Heading as="h1" size="md">
+          👀 Blink Twice
+        </Heading>
+        <BlinkTwiceRoomCode code={roomCode} />
+      </HStack>
+
+      <ScoreStrip session={session} youId={you.player_id} />
+
+      {inGame && !socketOpen ? (
+        <BlinkTwiceBanner tone="warning">Reconnecting… your seat is paused until you&apos;re back.</BlinkTwiceBanner>
+      ) : null}
+      {inGame && socketOpen && me?.host_paused ? (
+        <BlinkTwiceBanner tone="warning">
+          The room creator paused your seat. Ask them to resume you to keep playing.
+        </BlinkTwiceBanner>
+      ) : null}
+      {inGame && game.waiting_for_players ? (
+        <BlinkTwiceBanner tone="warning">
+          Waiting for players to reconnect… at least {session.min_players} need to be active.
+        </BlinkTwiceBanner>
+      ) : null}
+
+      <BlinkTwiceError message={error} />
+
+      {session.status === "compose" ? (
+        <>
+          {game.last_round && game.last_round.round === game.round - 1 ? (
+            <LastRoundCard game={game} byId={byId} />
+          ) : null}
+          <PromptCard game={game} />
+          <BlinkTwiceComposePhase
+            game={game}
+            you={you}
+            players={session.players}
+            busy={busy}
+            onMove={(id, dest, placement) => void moveTile(id, dest, placement)}
+            onSubmit={() => void act({ type: "submit_note" })}
+            onToggleSkip={() =>
+              void act({ type: you.skip_voted ? "unvote_skip_prompt" : "vote_skip_prompt" })
+            }
+          />
+        </>
+      ) : null}
+
+      {session.status === "reading" ? (
+        <>
+          <PromptCard game={game} />
+          <ReadingPhase
+            game={game}
+            you={you}
+            byId={byId}
+            busy={busy}
+            onPass={() => void act({ type: "pass_reading" })}
+          />
+        </>
+      ) : null}
+
+      {session.status === "ranking" ? (
+        <>
+          <PromptCard game={game} />
+          <RankingPhase
+            game={game}
+            you={you}
+            byId={byId}
+            busy={busy}
+            onSubmit={(places) => void act({ type: "submit_ranking", places })}
+          />
+        </>
+      ) : null}
+
+      {session.status === "ended" ? (
+        <>
+          <EndedPhase session={session} youId={you.player_id} onExit={() => navigate("/blinktwice")} />
+          {game.last_round ? <LastRoundCard game={game} byId={byId} /> : null}
+        </>
+      ) : null}
+
+      {inGame && isCreator ? (
+        <HostSeatControls
+          session={session}
+          busy={busy}
+          onTogglePause={(target, paused) =>
+            void act({ type: "set_player_paused", target_player_id: target, paused }, { host: true })
+          }
+        />
+      ) : null}
+    </BlinkTwiceShell>
+  );
+}

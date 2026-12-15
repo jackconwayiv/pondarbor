@@ -205,6 +205,8 @@ function isDesktopNavRouteActive(
       return pathname === "/clicker" || pathname.startsWith("/clicker/");
     case "/whatif":
       return pathname === "/whatif" || pathname.startsWith("/whatif/");
+    case "/blinktwice":
+      return pathname === "/blinktwice" || pathname.startsWith("/blinktwice/");
     case "/about":
       return pathname === "/about";
     case "/explore":
@@ -445,7 +447,7 @@ const HIDE_DOCUMENT_SCROLLBAR_PREFIXES = [
   "/estates/play",
 ] as const;
 /** Exact paths only (e.g. WhatIf entry at `/whatif`, not lobby/play/hand). */
-const HIDE_DOCUMENT_SCROLLBAR_EXACT = ["/whatif"] as const;
+const HIDE_DOCUMENT_SCROLLBAR_EXACT = ["/whatif", "/blinktwice"] as const;
 
 export default function AppLayout() {
   const { loginWithRedirect } = useAuth0();
@@ -494,6 +496,9 @@ export default function AppLayout() {
   const isWhatIfPlayOrHandRoute =
     location.pathname.startsWith("/whatif/play/") ||
     location.pathname.startsWith("/whatif/hand/");
+  const isBlinkTwiceTableRoute =
+    location.pathname.startsWith("/blinktwice/play/") ||
+    location.pathname.startsWith("/blinktwice/lobby/");
   const isScorenadoGameRoute = /^\/scorenado\/game\/[^/]+$/.test(
     location.pathname,
   );
@@ -991,6 +996,7 @@ export default function AppLayout() {
           : isHarborRoute ||
               isPondsteadRoute ||
               isEstatesPlayRoute ||
+              isBlinkTwiceTableRoute ||
               isClickerPlayRoute ||
               isScorenadoGameRoute ||
               hideSquallsBreadcrumbs
@@ -1016,6 +1022,7 @@ export default function AppLayout() {
           isHarborRoute ||
           isPondsteadRoute ||
           isEstatesPlayRoute ||
+          isBlinkTwiceTableRoute ||
           isScorenadoGameRoute ||
           hideSquallsBreadcrumbs
             ? { p: 0 }
@@ -1037,6 +1044,7 @@ export default function AppLayout() {
             isPondsteadRoute ||
             isEstatesPlayRoute ||
             isWhatIfPlayOrHandRoute ||
+            isBlinkTwiceTableRoute ||
             hideSquallsBreadcrumbs
           ) ? (
             <Box {...APP_SHELL_CONTENT_MAX_PROPS} px={{ base: "2", md: "2" }}>

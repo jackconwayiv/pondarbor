@@ -5,6 +5,8 @@ const SLUG_TO_EMOJI: Record<string, string> = {
   whatif_wiz: "🧙",
   whatif_warrior: "⚔️",
   whatif_dece_proposer: "🤔",
+  blinktwice_key_witness: "🔎",
+  blinktwice_prime_suspect: "🕵️",
   pondclicker_tier_1_pond: "🐌",
   pondclicker_tier_2_pond: "🦐",
   pondclicker_tier_3_pond: "🐟",

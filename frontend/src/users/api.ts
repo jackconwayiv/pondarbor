@@ -11,6 +11,8 @@ export type StaffPendingSummary = {
   pending_whatif_questions: number;
   /** Pending Blink Twice word + prompt proposals. */
   pending_blinktwice?: number;
+  /** Pending One's Enough secret word proposals. */
+  pending_onesenough?: number;
   contact_messages_count: number;
   latest_contact_message_id: number | null;
   pending_zodiac_charts?: number;

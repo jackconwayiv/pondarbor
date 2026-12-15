@@ -9,6 +9,7 @@ from django.test import Client, TestCase
 from django.test.utils import override_settings
 
 from blinktwice.models import BlinkTwicePrompt, BlinkTwiceWord, ReviewStatus
+from onesenough.models import OnesEnoughSecretWord
 from contact.models import ContactMessage
 from friends.models import FriendRequest
 from slack_integration.models import SlackIdentity
@@ -188,6 +189,23 @@ class SlackStaffInteractionTests(TestCase):
         self.assertEqual(prompt.review_status, ReviewStatus.REJECTED)
         self.assertFalse(prompt.is_active)
         self.assertEqual(mock_confirm.call_count, 2)
+
+    @mock.patch("slack_integration.interactions.notify_slack_action_confirmation")
+    def test_staff_onesenough_word_approve_reject_and_already_reviewed(self, mock_confirm):
+        approve = OnesEnoughSecretWord.objects.create(
+            text="Kumquat", review_status=ReviewStatus.PENDING, is_active=False
+        )
+        reject = OnesEnoughSecretWord.objects.create(
+            text="Durian", review_status=ReviewStatus.PENDING, is_active=False
+        )
+        self.assertEqual(self._click("staff_onesenough_word_approve", approve.id).status_code, 200)
+        self.assertEqual(self._click("staff_onesenough_word_reject", reject.id).status_code, 200)
+        approve.refresh_from_db()
+        reject.refresh_from_db()
+        self.assertEqual((approve.review_status, approve.is_active), (ReviewStatus.APPROVED, True))
+        self.assertEqual((reject.review_status, reject.is_active), (ReviewStatus.REJECTED, False))
+        self.assertEqual(self._click("staff_onesenough_word_reject", approve.id).status_code, 200)
+        self.assertIn("no longer pending", mock_confirm.call_args.kwargs["text"])
 
     @mock.patch("slack_integration.interactions.notify_slack_action_confirmation")
     def test_staff_blinktwice_already_reviewed_reports_error(self, mock_confirm):

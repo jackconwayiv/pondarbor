@@ -90,6 +90,8 @@ class Profile(models.Model):
     whatif_completed_session = models.BooleanField(default=False)
     # Set when the user has finished at least one Blink Twice game (gates the Lifetime tab).
     blinktwice_completed_session = models.BooleanField(default=False)
+    # Set when the user has finished at least one full One's Enough game (gates proposing words).
+    onesenough_completed_session = models.BooleanField(default=False)
     meal_week_starts_on = models.PositiveSmallIntegerField(
         choices=MealWeekStartsOn.choices,
         default=MealWeekStartsOn.MONDAY,

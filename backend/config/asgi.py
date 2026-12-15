@@ -18,6 +18,7 @@ django_asgi_app = get_asgi_application()
 
 from blinktwice.routing import websocket_urlpatterns as blinktwice_websocket_urlpatterns  # noqa: E402
 from estates.routing import websocket_urlpatterns as estates_websocket_urlpatterns  # noqa: E402
+from onesenough.routing import websocket_urlpatterns as onesenough_websocket_urlpatterns  # noqa: E402
 from qff.routing import websocket_urlpatterns as qff_websocket_urlpatterns  # noqa: E402
 from whatif.routing import websocket_urlpatterns as whatif_websocket_urlpatterns  # noqa: E402
 
@@ -26,6 +27,7 @@ websocket_urlpatterns = [
     *estates_websocket_urlpatterns,
     *whatif_websocket_urlpatterns,
     *blinktwice_websocket_urlpatterns,
+    *onesenough_websocket_urlpatterns,
 ]
 
 application = ProtocolTypeRouter(

@@ -10,12 +10,14 @@ from django.contrib.auth import get_user_model
 from slack_integration.dm_queue import (
     EVENT_STAFF_BLINKTWICE_PROMPT,
     EVENT_STAFF_BLINKTWICE_WORD,
+    EVENT_STAFF_ONESENOUGH_WORD,
     EVENT_STAFF_CONTACT,
     EVENT_STAFF_PENDING_MEMBER,
     EVENT_STAFF_WHATIF,
     EVENT_STAFF_ZODIAC,
     ref_blinktwice_prompt,
     ref_blinktwice_word,
+    ref_onesenough_word,
     ref_contact,
     ref_question,
     ref_user,
@@ -54,6 +56,10 @@ def staff_contact_url() -> str:
 
 def blinktwice_admin_url() -> str:
     return f"{pondarbor_origin()}/blinktwice/admin"
+
+
+def onesenough_admin_url() -> str:
+    return f"{pondarbor_origin()}/onesenough/admin"
 
 
 def _truncate_slack_text(text: str, *, max_len: int = 200) -> str:
@@ -311,6 +317,38 @@ def notify_staff_blinktwice_prompt_proposed(*, prompt) -> int:
         blocks=_blinktwice_review_blocks(text=text, kind="prompt", row_id=prompt.id),
         event_type=EVENT_STAFF_BLINKTWICE_PROMPT,
         ref_key=ref_blinktwice_prompt(prompt.id),
+    )
+
+
+def notify_staff_onesenough_word_proposed(*, word) -> int:
+    label = _proposer_label(word.proposed_by_id)
+    text = "\n".join(
+        [
+            f":eyes: *One's Enough* — {label} proposed a secret word for review.",
+            f"*Word:* `{_truncate_slack_text(word.text, max_len=80)}`",
+        ]
+    )
+    return notify_all_staff(
+        text=text,
+        blocks=_staff_dm_blocks(
+            line=text,
+            elements=[
+                _action_button(
+                    action_id="staff_onesenough_word_approve",
+                    text="Approve",
+                    value=str(word.id),
+                    style="primary",
+                ),
+                _action_button(
+                    action_id="staff_onesenough_word_reject",
+                    text="Reject",
+                    value=str(word.id),
+                ),
+                _link_button(text="Open One's Enough Admin", url=onesenough_admin_url()),
+            ],
+        ),
+        event_type=EVENT_STAFF_ONESENOUGH_WORD,
+        ref_key=ref_onesenough_word(word.id),
     )
 
 

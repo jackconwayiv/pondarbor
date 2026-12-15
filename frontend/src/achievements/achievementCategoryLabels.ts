@@ -11,6 +11,7 @@ const CATEGORY_META: Record<string, { label: string; emoji: string; to: string }
   scorenado: { label: "Scorenado", emoji: "♣️", to: "/scorenado" },
   whatif: { label: "WhatIf", emoji: "🎲", to: "/whatif" },
   blinktwice: { label: "Blink Twice", emoji: "👀", to: "/blinktwice" },
+  onesenough: { label: "One's Enough", emoji: "1️⃣", to: "/onesenough" },
   pondclicker: { label: "PondClicker", emoji: "🪷", to: "/clicker" },
   estates: { label: "Estates", emoji: "🏰", to: "/estates" },
   onboarding: { label: "Pond Arbor", emoji: "👋", to: "/" },

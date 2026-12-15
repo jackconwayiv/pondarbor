@@ -58,6 +58,7 @@ const STARABLE_APP_PATHS = new Set<string>([
   "/clicker",
   "/whatif",
   "/blinktwice",
+  "/onesenough",
   "/estates",
   "/qff",
   "/harbor",
@@ -204,6 +205,10 @@ const BLINKTWICE = gameToAppNav(
   GAME_NAV_ITEMS.find((g) => g.to === "/blinktwice")!,
   "Ransom-note party game played on phones.",
 );
+const ONESENOUGH = gameToAppNav(
+  GAME_NAV_ITEMS.find((g) => g.to === "/onesenough")!,
+  "Cooperative one-word clue party game on phones.",
+);
 const ESTATES = gameToAppNav(
   GAME_NAV_ITEMS.find((g) => g.to === "/estates")!,
   "Head-to-head card-placing game.",
@@ -238,12 +243,12 @@ export const NAV_CATEGORIES: NavCategory[] = [
     id: "games",
     label: "Games",
     emoji: "🎲",
-    items: [SCORENADO, WHATIF, BLINKTWICE, PONDCLICKER, ESTATES, QFF, HARBOR, SQUALLS],
+    items: [SCORENADO, WHATIF, BLINKTWICE, ONESENOUGH, PONDCLICKER, ESTATES, QFF, HARBOR, SQUALLS],
   },
 ];
 
 export function guestHamburgerNavItems(): AppNavItem[] {
-  return [WHATIF, BLINKTWICE, ABOUT];
+  return [WHATIF, BLINKTWICE, ONESENOUGH, ABOUT];
 }
 
 export type AppNavAccess = {
@@ -335,6 +340,7 @@ export function resolveAppPathFromLocation(
     ["/clicker", "/clicker"],
     ["/whatif", "/whatif"],
     ["/blinktwice", "/blinktwice"],
+    ["/onesenough", "/onesenough"],
     ["/estates", "/estates"],
     ["/qff", "/qff"],
     ["/harbor", "/harbor"],

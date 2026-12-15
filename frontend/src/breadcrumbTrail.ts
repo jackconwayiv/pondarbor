@@ -115,6 +115,20 @@ export function getBreadcrumbItems(
     return [HOME, { label: "Blink Twice" }];
   }
 
+  if (p === "/onesenough" || p.startsWith("/onesenough/")) {
+    if (p.startsWith("/onesenough/play/")) {
+      return null;
+    }
+    const onesEnough = { label: "One's Enough", to: "/onesenough" };
+    if (p === "/onesenough/admin") {
+      return [HOME, onesEnough, { label: "Admin" }];
+    }
+    if (p.startsWith("/onesenough/lobby/")) {
+      return [HOME, onesEnough, { label: "Lobby" }];
+    }
+    return [HOME, { label: "One's Enough" }];
+  }
+
   if (p.startsWith("/meal")) {
     return [HOME, { label: "Meal Maestro" }];
   }

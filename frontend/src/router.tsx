@@ -90,6 +90,10 @@ const BlinkTwiceEntryPage = lazy(() => import("./blinktwice/BlinkTwiceEntryPage"
 const BlinkTwiceLobbyPage = lazy(() => import("./blinktwice/BlinkTwiceLobbyPage"));
 const BlinkTwicePlayPage = lazy(() => import("./blinktwice/BlinkTwicePlayPage"));
 const BlinkTwiceAdminPage = lazy(() => import("./blinktwice/BlinkTwiceAdminPage"));
+const OnesEnoughEntryPage = lazy(() => import("./onesenough/OnesEnoughEntryPage"));
+const OnesEnoughLobbyPage = lazy(() => import("./onesenough/OnesEnoughLobbyPage"));
+const OnesEnoughPlayPage = lazy(() => import("./onesenough/OnesEnoughPlayPage"));
+const OnesEnoughAdminPage = lazy(() => import("./onesenough/OnesEnoughAdminPage"));
 const QffLayout = lazy(() => import("./qff/QffLayout"));
 const QffLobbyPage = lazy(() => import("./qff/QffLobbyPage"));
 const QffPlayersHandbookPage = lazy(
@@ -697,6 +701,15 @@ export const router = createAppRouter([
           { path: "admin", element: lazyRouteElement(<BlinkTwiceAdminPage />) },
           { path: "lobby/:code", element: lazyRouteElement(<BlinkTwiceLobbyPage />) },
           { path: "play/:code", element: lazyRouteElement(<BlinkTwicePlayPage />) },
+        ],
+      },
+      {
+        path: "onesenough",
+        children: [
+          { index: true, element: lazyRouteElement(<OnesEnoughEntryPage />) },
+          { path: "admin", element: lazyRouteElement(<OnesEnoughAdminPage />) },
+          { path: "lobby/:code", element: lazyRouteElement(<OnesEnoughLobbyPage />) },
+          { path: "play/:code", element: lazyRouteElement(<OnesEnoughPlayPage />) },
         ],
       },
       {

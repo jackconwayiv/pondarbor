@@ -15,6 +15,11 @@ Policy (aligned with planning doc):
   (stale abandoned lobbies do not count).
 - **Blink Twice Prime Suspect**: unique leader after the final round (BlinkTwiceGameResult with a
   non-null `winner_user`) in a room with >= 3 seats.
+- **One's Enough Won One**: completed game (ended_reason "completed") with a 100% team result
+  (points == rounds); unlocks for every logged-in seat.
+- **One's Enough Five's Enough**: logged-in seat in >= 5 completed One's Enough games.
+- **One's Enough One More**: >= 1 approved non-deleted secret word with `proposed_by_id`.
+  Evaluated when a proposal transitions to approved and in backfill.
 - **Blink Twice Tipster**: approved non-deleted words + prompts with `proposed_by_id`; unlock at >= 5.
   Evaluated when a proposal transitions to approved and in backfill.
 """
@@ -38,6 +43,9 @@ SLUG_WHATIF_DECE_PROPOSER = "whatif_dece_proposer"
 SLUG_BLINKTWICE_KEY_WITNESS = "blinktwice_key_witness"
 SLUG_BLINKTWICE_PRIME_SUSPECT = "blinktwice_prime_suspect"
 SLUG_BLINKTWICE_TIPSTER = "blinktwice_tipster"
+SLUG_ONESENOUGH_WON_ONE = "onesenough_won_one"
+SLUG_ONESENOUGH_FIVES_ENOUGH = "onesenough_fives_enough"
+SLUG_ONESENOUGH_ONE_MORE = "onesenough_one_more"
 SLUG_PONDCLICKER_TIER_1 = "pondclicker_tier_1_pond"
 SLUG_PONDCLICKER_TIER_2 = "pondclicker_tier_2_pond"
 SLUG_PONDCLICKER_TIER_3 = "pondclicker_tier_3_pond"
@@ -182,6 +190,8 @@ WHATIF_DECE_PROPOSER_MIN_APPROVED = 5
 BLINKTWICE_KEY_WITNESS_MIN_SESSIONS = 5
 BLINKTWICE_PRIME_SUSPECT_MIN_PLAYERS = 3
 BLINKTWICE_TIPSTER_MIN_APPROVED = 5
+ONESENOUGH_FIVES_ENOUGH_MIN_GAMES = 5
+ONESENOUGH_ONE_MORE_MIN_APPROVED = 1
 SHARING_IS_CARING_MIN_ITEMS = 5
 TASTY_PLANS_MIN_FILLED_SLOTS = 14
 SMORGASBORD_MIN_MEALS = 20
@@ -910,6 +920,68 @@ def evaluate_blinktwice_tipster_for_user(user_id: int) -> None:
         _try_unlock(user_id, SLUG_BLINKTWICE_TIPSTER)
 
 
+def _count_completed_onesenough_sessions_for_user(user_id: int) -> int:
+    from onesenough.models import OnesEnoughSession
+
+    return (
+        OnesEnoughSession.objects.filter(
+            status=OnesEnoughSession.Status.ENDED,
+            ended_reason="completed",
+            is_exhibition=False,
+            players__user_id=user_id,
+        )
+        .distinct()
+        .count()
+    )
+
+
+def evaluate_onesenough_fives_enough_for_user(user_id: int) -> None:
+    if _count_completed_onesenough_sessions_for_user(user_id) >= ONESENOUGH_FIVES_ENOUGH_MIN_GAMES:
+        _try_unlock(user_id, SLUG_ONESENOUGH_FIVES_ENOUGH)
+
+
+def evaluate_after_onesenough_session_ended(session_id: int) -> None:
+    """
+    Call whenever a One's Enough session completes (all rounds played).
+    Five's Enough: re-check every linked participant. Won One: every linked seat on a 100% result.
+    """
+    from onesenough.models import OnesEnoughGameResult, OnesEnoughPlayer, OnesEnoughSession
+
+    session = OnesEnoughSession.objects.filter(pk=session_id).first()
+    if (
+        session is None
+        or session.status != OnesEnoughSession.Status.ENDED
+        or session.ended_reason != "completed"
+        or session.is_exhibition
+    ):
+        return
+
+    player_user_ids = list(
+        OnesEnoughPlayer.objects.filter(session_id=session_id, user_id__isnull=False)
+        .values_list("user_id", flat=True)
+        .distinct()
+    )
+    for uid in player_user_ids:
+        evaluate_onesenough_fives_enough_for_user(uid)
+
+    result = OnesEnoughGameResult.objects.filter(session_id=session_id).first()
+    if result is None or result.rounds <= 0 or result.points != result.rounds:
+        return
+    for uid in player_user_ids:
+        _try_unlock(uid, SLUG_ONESENOUGH_WON_ONE, context={"session_id": session_id})
+
+
+def evaluate_onesenough_one_more_for_user(user_id: int) -> None:
+    """Unlock when at least one of the user's proposed secret words was approved (non-deleted)."""
+    from onesenough.models import OnesEnoughSecretWord, ReviewStatus
+
+    n = OnesEnoughSecretWord.objects.filter(
+        proposed_by_id=user_id, review_status=ReviewStatus.APPROVED, deleted_at__isnull=True
+    ).count()
+    if n >= ONESENOUGH_ONE_MORE_MIN_APPROVED:
+        _try_unlock(user_id, SLUG_ONESENOUGH_ONE_MORE)
+
+
 def achievement_rows_for_user(
     user,
     *,
@@ -993,6 +1065,20 @@ def backfill_all_achievements() -> None:
     )
     for uid in blinktwice_proposer_ids:
         evaluate_blinktwice_tipster_for_user(uid)
+
+    from onesenough.models import OnesEnoughSecretWord, OnesEnoughSession
+
+    for session_id in OnesEnoughSession.objects.filter(
+        status=OnesEnoughSession.Status.ENDED, ended_reason="completed"
+    ).values_list("pk", flat=True):
+        evaluate_after_onesenough_session_ended(session_id)
+
+    for uid in set(
+        OnesEnoughSecretWord.objects.exclude(proposed_by_id__isnull=True).values_list(
+            "proposed_by_id", flat=True
+        )
+    ):
+        evaluate_onesenough_one_more_for_user(uid)
 
     for inst in MealPlanInstance.objects.iterator():
         if _filled_meal_instance_slot_count(inst.pk) >= TASTY_PLANS_MIN_FILLED_SLOTS:

@@ -73,12 +73,14 @@ if DEBUG:
 else:
     CORS_ALLOW_CREDENTIALS = True
 
-# WhatIf / Blink Twice hand and host actions send custom headers; browsers preflight and require them here.
+# WhatIf / Blink Twice / One's Enough hand and host actions send custom headers; browsers preflight and require them here.
 CORS_ALLOW_HEADERS = list(default_headers) + [
     "x-whatif-player-token",
     "x-whatif-host-token",
     "x-blinktwice-player-token",
     "x-blinktwice-host-token",
+    "x-onesenough-player-token",
+    "x-onesenough-host-token",
 ]
 
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
@@ -107,6 +109,7 @@ INSTALLED_APPS = [
     "friends.apps.FriendsConfig",
     "whatif.apps.WhatifConfig",
     "blinktwice.apps.BlinktwiceConfig",
+    "onesenough.apps.OnesenoughConfig",
     "clicker.apps.ClickerConfig",
     "achievements.apps.AchievementsConfig",
     "qff.apps.QffConfig",

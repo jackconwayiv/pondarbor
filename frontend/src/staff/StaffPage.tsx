@@ -335,6 +335,16 @@ export default function StaffPage() {
                     textDecoration="underline"
                     color="fg"
                   >
+                    <RouterLink to="/onesenough/admin">
+                      One&apos;s Enough content admin
+                    </RouterLink>
+                  </ChakraLink>
+                  <ChakraLink
+                    asChild
+                    fontSize="sm"
+                    textDecoration="underline"
+                    color="fg"
+                  >
                     <RouterLink to="/staff/zodiac">
                       Zodiackary chart import
                     </RouterLink>

@@ -13,6 +13,7 @@ EVENT_STAFF_CONTACT = "staff_contact"
 EVENT_STAFF_ZODIAC = "staff_zodiac"
 EVENT_STAFF_BLINKTWICE_WORD = "staff_blinktwice_word"
 EVENT_STAFF_BLINKTWICE_PROMPT = "staff_blinktwice_prompt"
+EVENT_STAFF_ONESENOUGH_WORD = "staff_onesenough_word"
 
 
 def ref_user(user_id: int) -> str:
@@ -41,6 +42,10 @@ def ref_blinktwice_word(word_id: int) -> str:
 
 def ref_blinktwice_prompt(prompt_id: int) -> str:
     return f"blinktwice_prompt:{prompt_id}"
+
+
+def ref_onesenough_word(word_id: int) -> str:
+    return f"onesenough_word:{word_id}"
 
 
 def cancel_slack_dm_queue_items(

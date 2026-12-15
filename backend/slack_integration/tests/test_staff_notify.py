@@ -198,6 +198,31 @@ class StaffSlackNotifyTests(TestCase):
         self.assertIn("danced", mock_dm.call_args.kwargs["text"])
 
     @mock.patch("slack_integration.staff_notify.notify_pondarbor_user_dm")
+    def test_onesenough_propose_notifies_staff(self, mock_dm):
+        mock_dm.return_value = {"ok": True}
+        member = User.objects.create_user(email="oe@example.com", password="secret12345")
+        member.account_status = User.AccountStatus.APPROVED
+        member.save(update_fields=["account_status"])
+        profile = Profile.objects.get(user=member)
+        profile.onesenough_completed_session = True
+        profile.save(update_fields=["onesenough_completed_session"])
+        self.client.force_login(member)
+        with self.captureOnCommitCallbacks(execute=True):
+            resp = self.client.post(
+                "/api/v1/onesenough/secret-words/propose/",
+                {"text": "Kumquat"},
+                content_type="application/json",
+            )
+        self.assertEqual(resp.status_code, 201, resp.content)
+        kwargs = mock_dm.call_args.kwargs
+        self.assertIn("oe@example.com", kwargs["text"])
+        self.assertIn("Kumquat", kwargs["text"])
+        blocks_str = str(kwargs["blocks"])
+        self.assertIn("staff_onesenough_word_approve", blocks_str)
+        self.assertIn("staff_onesenough_word_reject", blocks_str)
+        self.assertIn("/onesenough/admin", blocks_str)
+
+    @mock.patch("slack_integration.staff_notify.notify_pondarbor_user_dm")
     def test_blinktwice_propose_notifies_staff(self, mock_dm):
         mock_dm.return_value = {"ok": True}
         member = User.objects.create_user(email="bt@example.com", password="secret12345")

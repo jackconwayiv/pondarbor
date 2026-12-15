@@ -157,6 +157,17 @@ function deriveHomeInbox(
             : `${pendingBlinkTwice} Blink Twice proposals are awaiting review.`,
       });
     }
+    const pendingOnesEnough = s.pending_onesenough ?? 0;
+    if (pendingOnesEnough > 0) {
+      prompts.push({
+        id: "staff-pending-onesenough",
+        to: "/onesenough/admin",
+        text:
+          pendingOnesEnough === 1
+            ? "1 One's Enough proposal is awaiting review."
+            : `${pendingOnesEnough} One's Enough proposals are awaiting review.`,
+      });
+    }
     const pendingZodiac = s.pending_zodiac_charts ?? 0;
     if (pendingZodiac > 0) {
       prompts.push({

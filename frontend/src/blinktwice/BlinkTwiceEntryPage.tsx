@@ -352,9 +352,10 @@ export default function BlinkTwiceEntryPage() {
                       👀 Blink Twice
                     </Heading>
                     <Text fontSize={APP_TEXT_SIZES.body} lineHeight="tall">
-                      A ransom-note party game for 3–8 phones. Everyone gets a pile of cut-out
-                      words, answers the same prompt by arranging magnets on their board, reads
-                      their note aloud, then ranks everyone else&apos;s.
+                      A ransom-note party game for 3–8 phones (or 2 in exhibition). Everyone gets a
+                      pile of cut-out words, answers the same prompt by arranging magnets on their
+                      board, then reads their note aloud. Standard games rank everyone else&apos;s
+                      notes; exhibition skips scoring.
                     </Text>
                   </Stack>
                   {isStaff ? (

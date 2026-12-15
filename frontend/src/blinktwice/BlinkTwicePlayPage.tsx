@@ -83,7 +83,15 @@ function PromptCard({ game }: { game: BlinkTwiceGameState }) {
   );
 }
 
-function ScoreStrip({ session, youId }: { session: BlinkTwiceSessionState; youId: number }) {
+function ScoreStrip({
+  session,
+  youId,
+  exhibition,
+}: {
+  session: BlinkTwiceSessionState;
+  youId: number;
+  exhibition: boolean;
+}) {
   return (
     <HStack gap="1" flexWrap="wrap">
       {session.players.map((p) => (
@@ -102,9 +110,11 @@ function ScoreStrip({ session, youId }: { session: BlinkTwiceSessionState; youId
           <Text fontSize="xs" fontWeight="medium" maxW="6rem" truncate>
             {p.display_name}
           </Text>
-          <Text fontSize="xs" fontWeight="bold">
-            {p.score}
-          </Text>
+          {!exhibition ? (
+            <Text fontSize="xs" fontWeight="bold">
+              {p.score}
+            </Text>
+          ) : null}
           <Text fontSize="xs" aria-hidden>
             {seatStatusIcon(p, session)}
           </Text>
@@ -153,6 +163,7 @@ function LastRoundCard({
   const [open, setOpen] = useState(false);
   const last = game.last_round;
   if (!last) return null;
+  const exhibitionRound = !!last.exhibition || !!game.is_exhibition;
   const scored = Object.entries(last.points)
     .map(([pid, pts]) => ({ player: byId.get(Number(pid)), pts }))
     .filter((r) => r.player && r.pts > 0)
@@ -163,12 +174,14 @@ function LastRoundCard({
         <HStack justify="space-between" gap="2">
           <Stack gap="0" minW={0}>
             <Text fontWeight="semibold" fontSize={APP_TEXT_SIZES.body}>
-              Round {last.round} results
+              Round {last.round} {exhibitionRound ? "notes" : "results"}
             </Text>
             <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
-              {scored.length > 0
-                ? scored.map((r) => `${r.player!.display_name} +${r.pts}`).join(" · ")
-                : "No points awarded."}
+              {exhibitionRound
+                ? "No scoring this round."
+                : scored.length > 0
+                  ? scored.map((r) => `${r.player!.display_name} +${r.pts}`).join(" · ")
+                  : "No points awarded."}
             </Text>
           </Stack>
           <Collapsible.Trigger asChild>
@@ -189,7 +202,7 @@ function LastRoundCard({
                 key={pid}
                 player={byId.get(Number(pid))}
                 tiles={tiles}
-                footer={formatPoints(last.points[pid] ?? 0)}
+                footer={exhibitionRound ? undefined : formatPoints(last.points[pid] ?? 0)}
               />
             ))}
           </Stack>
@@ -239,7 +252,9 @@ function ReadingPhase({
               {reader ? `${reader.display_name} is reading…` : "Waiting for the next reader…"}
             </Text>
             <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
-              Listen up — you&apos;ll rank the notes next.
+              {game.is_exhibition
+                ? "Listen up — then you'll share yours."
+                : "Listen up — you'll rank the notes next."}
             </Text>
           </BlinkTwiceCard>
           {you.board.length > 0 ? (
@@ -381,20 +396,23 @@ function EndedPhase({
   onExit: () => void;
 }) {
   const game = session.state;
+  const exhibition = !!(session.is_exhibition || game.is_exhibition);
   const winner = game.final_scores.find((r) => r.player_id === game.winner_player_id);
   const lifetime = game.your_lifetime;
   return (
     <Stack gap="2">
       <BlinkTwiceCard textAlign="center" py="3">
-        <Heading size="lg">Game over</Heading>
+        <Heading size="lg">{exhibition ? "Exhibition over" : "Game over"}</Heading>
         <Text fontSize={APP_TEXT_SIZES.body} color="fg.muted">
           {game.ended_reason === "no_more_prompts"
             ? "We ran out of prompts!"
-            : winner
-              ? `${winner.display_name} wins!`
-              : game.final_scores.length > 0
-                ? "It's a tie at the top!"
-                : ""}
+            : exhibition
+              ? "Nice practice round — you can propose new words and prompts now."
+              : winner
+                ? `${winner.display_name} wins!`
+                : game.final_scores.length > 0
+                  ? "It's a tie at the top!"
+                  : ""}
         </Text>
       </BlinkTwiceCard>
       <BlinkTwiceCard>
@@ -408,9 +426,11 @@ function EndedPhase({
               borderRadius="md"
               bg={row.player_id === youId ? "lilypad.subtle" : undefined}
             >
-              <Text w="2rem" textAlign="center" fontSize="lg">
-                {PLACE_MEDALS[row.rank - 1] ?? `#${row.rank}`}
-              </Text>
+              {!exhibition ? (
+                <Text w="2rem" textAlign="center" fontSize="lg">
+                  {PLACE_MEDALS[row.rank - 1] ?? `#${row.rank}`}
+                </Text>
+              ) : null}
               <BlinkTwiceAvatar player={row} />
               <Stack gap="0" flex="1" minW={0}>
                 <Text fontWeight="semibold" truncate>
@@ -422,7 +442,7 @@ function EndedPhase({
                   </Text>
                 ) : null}
               </Stack>
-              <Text fontWeight="bold">{formatPoints(row.score)}</Text>
+              {!exhibition ? <Text fontWeight="bold">{formatPoints(row.score)}</Text> : null}
             </HStack>
           ))}
         </Stack>
@@ -617,17 +637,18 @@ export default function BlinkTwicePlayPage() {
   const me = byId.get(you.player_id);
   const inGame = isInGameStatus(session.status);
   const isCreator = !!hostToken && game.host_player_id === you.player_id;
+  const exhibition = !!(session.is_exhibition || game.is_exhibition);
 
   return (
     <BlinkTwiceShell>
       <HStack justify="space-between" gap="2">
         <Heading as="h1" size="md">
-          👀 Blink Twice
+          👀 Blink Twice{exhibition ? " · Exhibition" : ""}
         </Heading>
         <BlinkTwiceRoomCode code={roomCode} />
       </HStack>
 
-      <ScoreStrip session={session} youId={you.player_id} />
+      <ScoreStrip session={session} youId={you.player_id} exhibition={exhibition} />
 
       {inGame && !socketOpen ? (
         <BlinkTwiceBanner tone="warning">Reconnecting… your seat is paused until you&apos;re back.</BlinkTwiceBanner>

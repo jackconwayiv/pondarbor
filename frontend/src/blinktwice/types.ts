@@ -49,6 +49,8 @@ export type BlinkTwiceLastRound = {
   points: Record<string, number>;
   podium_player_ids: number[];
   boards: Record<string, BlinkTwiceBoardTile[]>;
+  /** True when the round ended without ranking (exhibition mode). */
+  exhibition?: boolean;
 };
 
 export type BlinkTwiceFinalScore = {
@@ -112,6 +114,8 @@ export type BlinkTwiceGameState = {
   waiting_for_players: boolean;
   reading_player_id: number | null;
   rank_places: number;
+  /** Two-player practice: no ranking, scores, or lifetime/achievements. */
+  is_exhibition?: boolean;
   players: Record<string, BlinkTwicePublicPlayerState>;
   last_round: BlinkTwiceLastRound | null;
   final_scores: BlinkTwiceFinalScore[];
@@ -132,6 +136,8 @@ export type BlinkTwiceSessionState = {
   round_count: number;
   tiles_per_round: number;
   current_round: number;
+  /** Host-set 2-player practice mode. */
+  is_exhibition?: boolean;
   ended_reason: string;
   min_players: number;
   max_players: number;
@@ -245,7 +251,7 @@ export type BlinkTwicePromptAdmin = {
 };
 
 export type BlinkTwiceAction =
-  | { type: "update_settings"; round_count?: number; tiles_per_round?: number }
+  | { type: "update_settings"; round_count?: number; tiles_per_round?: number; is_exhibition?: boolean }
   | { type: "start_game" }
   | {
       type: "move_tile";

@@ -1,4 +1,4 @@
-import { Box, Heading, HStack, SimpleGrid, Stack, Text } from "@chakra-ui/react";
+import { Box, Checkbox, Heading, HStack, SimpleGrid, Stack, Text } from "@chakra-ui/react";
 import { useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 
@@ -110,9 +110,14 @@ export default function BlinkTwiceLobbyPage() {
   const players = session?.players ?? [];
   const youId = session?.state.you?.player_id ?? null;
   const isHost = !!hostToken;
-  const maxPlayers = session?.max_players ?? 8;
-  const minPlayers = session?.min_players ?? 3;
+  const exhibition = !!session?.is_exhibition;
+  const maxPlayers = session?.max_players ?? (exhibition ? 2 : 8);
+  const minPlayers = session?.min_players ?? (exhibition ? 2 : 3);
   const ended = session?.status === "ended";
+  const canStart =
+    !!session &&
+    !ended &&
+    (exhibition ? players.length === 2 : players.length >= minPlayers);
 
   return (
     <BlinkTwiceShell>
@@ -124,6 +129,7 @@ export default function BlinkTwiceLobbyPage() {
             </Heading>
             <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
               Share the code. Everyone plays on their own phone.
+              {exhibition ? " Exhibition mode." : ""}
             </Text>
           </Stack>
           <BlinkTwiceRoomCode code={roomCode} />
@@ -143,8 +149,16 @@ export default function BlinkTwiceLobbyPage() {
 
       <BlinkTwiceCard>
         <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted" mb="2">
-          {players.length} / {maxPlayers} seats · need at least {minPlayers}
+          {players.length} / {maxPlayers} seats ·{" "}
+          {exhibition ? "exactly 2 for exhibition" : `need at least ${minPlayers}`}
         </Text>
+        {exhibition ? (
+          <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted" mb="2">
+            Exhibition: you and your partner compose and read notes to each other — no ranking or
+            scores. It won&apos;t count toward achievements or lifetime stats, but finishing still
+            unlocks proposing new words and prompts.
+          </Text>
+        ) : null}
         <SimpleGrid columns={2} gap="2">
           {players.map((p) => (
             <HStack
@@ -239,12 +253,36 @@ export default function BlinkTwiceLobbyPage() {
               )}
             </Stack>
           </SimpleGrid>
+          {isHost ? (
+            <Checkbox.Root
+              checked={exhibition}
+              disabled={busy || !session || ended || (players.length > 2 && !exhibition)}
+              onCheckedChange={(d) =>
+                void act({ type: "update_settings", is_exhibition: !!d.checked })
+              }
+            >
+              <Checkbox.HiddenInput />
+              <Checkbox.Control />
+              <Checkbox.Label fontSize={APP_TEXT_SIZES.helper} fontWeight="medium">
+                Exhibition mode (2 players, no scoring)
+              </Checkbox.Label>
+            </Checkbox.Root>
+          ) : exhibition ? (
+            <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
+              Exhibition mode is on.
+            </Text>
+          ) : null}
+          {isHost && players.length > 2 && !exhibition ? (
+            <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
+              Exhibition needs exactly 2 seats — ask extra guests to leave first.
+            </Text>
+          ) : null}
           <BlinkTwiceError message={error} />
           <HStack gap="2" flexWrap="wrap">
             {isHost ? (
               <PondButton
                 loading={busy}
-                disabled={!session || ended || players.length < minPlayers}
+                disabled={!canStart || busy}
                 onClick={() => void handleStart()}
               >
                 Start game
@@ -266,10 +304,17 @@ export default function BlinkTwiceLobbyPage() {
               </>
             )}
           </HStack>
-          {isHost && players.length < minPlayers ? (
+          {isHost && !canStart && !ended ? (
             <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
-              Waiting for {minPlayers - players.length} more player
-              {minPlayers - players.length === 1 ? "" : "s"}.
+              {exhibition
+                ? players.length < 2
+                  ? "Waiting for 1 more player."
+                  : players.length > 2
+                    ? "Exhibition is for 2 players only."
+                    : null
+                : `Waiting for ${minPlayers - players.length} more player${
+                    minPlayers - players.length === 1 ? "" : "s"
+                  }.`}
             </Text>
           ) : null}
         </Stack>

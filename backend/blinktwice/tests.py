@@ -536,6 +536,79 @@ class ProposalTests(TestCase):
         self.assertEqual(body["pending_blinktwice"], 2)
 
 
+class ExhibitionTests(BlinkTwiceGameTestBase):
+    def _enable_exhibition(self) -> None:
+        res = self._action({"type": "update_settings", "is_exhibition": True}, host=True)
+        self.assertEqual(res.status_code, 200, res.content)
+        self.assertTrue(res.json()["is_exhibition"])
+        self.assertEqual(res.json()["max_players"], 2)
+        self.assertEqual(res.json()["min_players"], 2)
+
+    def _compose_and_read_exhibition(self) -> None:
+        for pid in self._player_ids():
+            self._place_and_submit(pid)
+        self.assertEqual(self._session().status, BlinkTwiceSession.Status.READING)
+        while self._session().status == BlinkTwiceSession.Status.READING:
+            reader = self._session().state["reading_player_id"]
+            res = self._action({"type": "pass_reading"}, player_id=reader)
+            self.assertEqual(res.status_code, 200, res.content)
+
+    def test_cannot_enable_with_more_than_two(self):
+        self._create_room(guests=2)
+        res = self._action({"type": "update_settings", "is_exhibition": True}, host=True)
+        self.assertEqual(res.status_code, 400)
+
+    def test_skips_ranking_and_scores(self):
+        self._create_room(guests=1, round_count=2)
+        self._enable_exhibition()
+        body = self._start()
+        self.assertTrue(body["is_exhibition"])
+        self.assertTrue(body["state"]["is_exhibition"])
+        self.assertEqual(body["state"]["rank_places"], 0)
+        self.assertEqual(self._session().players.count(), 2)
+
+        self._compose_and_read_exhibition()
+        session = self._session()
+        self.assertEqual(session.status, BlinkTwiceSession.Status.COMPOSE)
+        self.assertEqual(session.current_round, 2)
+        last = session.state["last_round"]
+        self.assertTrue(last.get("exhibition"))
+        self.assertEqual(last["podium_player_ids"], [])
+        self.assertTrue(all(v == 0 for v in last["points"].values()))
+        self.assertTrue(all(p.score == 0 for p in session.players.all()))
+
+        self._compose_and_read_exhibition()
+        session = self._session()
+        self.assertEqual(session.status, BlinkTwiceSession.Status.ENDED)
+        self.assertEqual(session.ended_reason, "completed")
+        self.assertFalse(BlinkTwiceSessionPlacement.objects.filter(session=session).exists())
+        self.assertFalse(BlinkTwiceGameResult.objects.filter(session=session).exists())
+        self.assertFalse(BlinkTwiceUserStats.objects.filter(user=self.host_user).exists())
+        self.host_user.profile.refresh_from_db()
+        self.assertTrue(self.host_user.profile.blinktwice_completed_session)
+        self.assertFalse(
+            UserAchievement.objects.filter(
+                user=self.host_user, achievement__slug="blinktwice_prime_suspect"
+            ).exists()
+        )
+        hand = self.client.get(
+            f"/api/v1/blinktwice/sessions/{self.code}/hand/",
+            HTTP_X_BLINKTWICE_PLAYER_TOKEN=self.tokens[self.host_player_id],
+        ).json()
+        self.assertNotIn("your_lifetime", hand["state"])
+
+    def test_third_player_cannot_join_exhibition(self):
+        self._create_room(guests=1)
+        self._enable_exhibition()
+        guest = APIClient()
+        res = guest.post(
+            f"/api/v1/blinktwice/sessions/{self.code}/join/",
+            {"display_name": "Too Many"},
+            format="json",
+        )
+        self.assertEqual(res.status_code, 400)
+
+
 class PromptCreditTests(BlinkTwiceGameTestBase):
     def _hand(self, pid: int) -> dict:
         return self.client.get(

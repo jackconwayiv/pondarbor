@@ -66,6 +66,7 @@ class SessionSettingsSerializer(serializers.Serializer):
     tiles_per_round = serializers.IntegerField(
         required=False, min_value=constants.TILES_MIN, max_value=constants.TILES_MAX
     )
+    is_exhibition = serializers.BooleanField(required=False)
 
 
 class CreateSessionSerializer(_DisplayNameMixin, SessionSettingsSerializer):
@@ -105,6 +106,7 @@ class SessionActionSerializer(serializers.Serializer):
     tiles_per_round = serializers.IntegerField(
         required=False, min_value=constants.TILES_MIN, max_value=constants.TILES_MAX
     )
+    is_exhibition = serializers.BooleanField(required=False)
     tile_id = serializers.IntegerField(required=False)
     destination = serializers.ChoiceField(choices=TILE_DESTINATIONS, required=False)
     x = serializers.FloatField(required=False)
@@ -173,6 +175,8 @@ class BlinkTwiceSessionPublicSerializer(serializers.Serializer):
             players = ordered_players(instance)
         players = list(players)
         ctx = {**self.context, **players_serializer_context(instance, players)}
+        from blinktwice.gameplay import max_players_for_session, min_active_needed
+
         return {
             "short_code": instance.short_code,
             "status": instance.status,
@@ -180,9 +184,10 @@ class BlinkTwiceSessionPublicSerializer(serializers.Serializer):
             "round_count": instance.round_count,
             "tiles_per_round": instance.tiles_per_round,
             "current_round": instance.current_round,
+            "is_exhibition": bool(instance.is_exhibition),
             "ended_reason": instance.ended_reason,
-            "min_players": constants.MIN_PLAYERS,
-            "max_players": constants.MAX_PLAYERS,
+            "min_players": min_active_needed(instance),
+            "max_players": max_players_for_session(instance),
             "players": BlinkTwicePlayerSerializer(players, many=True, context=ctx).data,
             "state": public_state(instance, players),
             "created_at": instance.created_at,

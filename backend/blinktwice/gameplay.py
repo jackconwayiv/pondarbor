@@ -53,8 +53,24 @@ def active_players(players: list[BlinkTwicePlayer], status: str) -> list[BlinkTw
     return [p for p in players if not effective_paused(p, status)]
 
 
-def table_blocked(active: list[BlinkTwicePlayer]) -> bool:
-    return len(active) < constants.MIN_PLAYERS
+def min_active_needed(session: BlinkTwiceSession) -> int:
+    return (
+        constants.MIN_EXHIBITION_PLAYERS
+        if session.is_exhibition
+        else constants.MIN_PLAYERS
+    )
+
+
+def max_players_for_session(session: BlinkTwiceSession) -> int:
+    return (
+        constants.MAX_EXHIBITION_PLAYERS
+        if session.is_exhibition
+        else constants.MAX_PLAYERS
+    )
+
+
+def table_blocked(session: BlinkTwiceSession, active: list[BlinkTwicePlayer]) -> bool:
+    return len(active) < min_active_needed(session)
 
 
 def skip_votes_needed(active_n: int) -> int:
@@ -101,6 +117,7 @@ def commit_session(session: BlinkTwiceSession, state: dict) -> None:
             "ended_reason",
             "round_count",
             "tiles_per_round",
+            "is_exhibition",
             "updated_at",
         ]
     )
@@ -249,13 +266,35 @@ def apply_rankings_and_advance(
         },
     }
 
+    _discard_round_holdings(
+        session, state, players, award_lifetime_trash=not session.is_exhibition
+    )
+
+    if round_no >= int(session.round_count):
+        end_session(session, state, reason=ENDED_COMPLETED)
+        return
+
+    state["round"] = round_no + 1
+    session.current_round = round_no + 1
+    refill_players(state, [p.id for p in players], session.tiles_per_round)
+    begin_round(session, state, players)
+
+
+def _discard_round_holdings(
+    session: BlinkTwiceSession,
+    state: dict,
+    players: list[BlinkTwicePlayer],
+    *,
+    award_lifetime_trash: bool,
+) -> None:
     trashed: Counter = Counter()
     for p in players:
         ps = player_state(state, p.id)
         if ps.get("submitted"):
             for t in ps["trash"]:
                 trashed[int(t["id"])] += 1
-            bump_user_stats(p.user_id, words_trashed=len(ps["trash"]))
+            if award_lifetime_trash:
+                bump_user_stats(p.user_id, words_trashed=len(ps["trash"]))
         else:
             ps["pool"] = list(ps["pool"]) + [strip_board_tile(t) for t in ps["board"]] + list(ps["trash"])
         ps["board"] = []
@@ -264,6 +303,27 @@ def apply_rankings_and_advance(
         ps["passed_reading"] = False
         ps["ranking"] = None
     _increment_word_counter("times_trashed", trashed)
+
+
+def advance_exhibition_after_reading(
+    session: BlinkTwiceSession, state: dict, players: list[BlinkTwicePlayer]
+) -> None:
+    """After both notes are read: no ranking/scores — discard boards/trash and continue or end."""
+    round_no = int(state.get("round") or session.current_round or 1)
+    state["last_round"] = {
+        "round": round_no,
+        "prompt_id": state.get("prompt_id"),
+        "prompt_text": state.get("prompt_text"),
+        "points": {str(p.id): 0 for p in players},
+        "podium_player_ids": [],
+        "boards": {
+            str(p.id): list(player_state(state, p.id).get("board") or [])
+            for p in players
+            if player_state(state, p.id).get("submitted")
+        },
+        "exhibition": True,
+    }
+    _discard_round_holdings(session, state, players, award_lifetime_trash=False)
 
     if round_no >= int(session.round_count):
         end_session(session, state, reason=ENDED_COMPLETED)
@@ -276,32 +336,42 @@ def apply_rankings_and_advance(
 
 
 def end_session(session: BlinkTwiceSession, state: dict, *, reason: str) -> None:
-    """Stamp placements, lifetime stats, game result (unique leader on normal finish), then achievements."""
+    """End the game. Exhibition: unlock propose only (no placements/stats/achievements)."""
     from achievements.services import evaluate_after_blinktwice_session_ended
 
     if session.status == Status.ENDED:
         return
     rows = final_scores(session)
-    placements = stamp_placements(session)
-    update_user_stats_on_end(placements)
+    winner_id = None
+    if not session.is_exhibition:
+        placements = stamp_placements(session)
+        update_user_stats_on_end(placements)
+        winner_id = unique_leader_id(rows) if reason == ENDED_COMPLETED else None
+        if winner_id is not None:
+            winner = BlinkTwicePlayer.objects.get(id=winner_id)
+            BlinkTwiceGameResult.objects.update_or_create(
+                session=session,
+                defaults={
+                    "winner_player": winner,
+                    "winner_user_id": winner.user_id,
+                    "winner_display_name": winner.display_name,
+                    "scores_snapshot": [
+                        {
+                            "player_id": r["player_id"],
+                            "display_name": r["display_name"],
+                            "score": r["score"],
+                        }
+                        for r in rows
+                    ],
+                },
+            )
+        state["final_scores"] = enrich_final_scores_with_lifetime_lines(session, rows)
+    else:
+        # Exhibition scores stay 0; still show seat order as a friendly wrap-up.
+        state["final_scores"] = [
+            {**r, "lifetime_line": "Exhibition — practice round"} for r in rows
+        ]
 
-    winner_id = unique_leader_id(rows) if reason == ENDED_COMPLETED else None
-    if winner_id is not None:
-        winner = BlinkTwicePlayer.objects.get(id=winner_id)
-        BlinkTwiceGameResult.objects.update_or_create(
-            session=session,
-            defaults={
-                "winner_player": winner,
-                "winner_user_id": winner.user_id,
-                "winner_display_name": winner.display_name,
-                "scores_snapshot": [
-                    {"player_id": r["player_id"], "display_name": r["display_name"], "score": r["score"]}
-                    for r in rows
-                ],
-            },
-        )
-
-    state["final_scores"] = enrich_final_scores_with_lifetime_lines(session, rows)
     state["winner_player_id"] = winner_id
     state["ended_reason"] = reason
     state["reading_player_id"] = None
@@ -310,8 +380,10 @@ def end_session(session: BlinkTwiceSession, state: dict, *, reason: str) -> None
     session.ended_reason = reason
     commit_session(session, state)
 
+    # Exhibition still unlocks community propose (completed_session flag).
     mark_blinktwice_completion_for_session_users(session.id)
-    evaluate_after_blinktwice_session_ended(session.id)
+    if not session.is_exhibition:
+        evaluate_after_blinktwice_session_ended(session.id)
 
 
 def _advance_once(
@@ -333,8 +405,11 @@ def _advance_once(
     if session.status == Status.READING:
         nxt = next_reader_id(state, active)
         if nxt is None:
-            session.status = Status.RANKING
             state["reading_player_id"] = None
+            if session.is_exhibition:
+                advance_exhibition_after_reading(session, state, players)
+            else:
+                session.status = Status.RANKING
             return True
         if state.get("reading_player_id") != nxt:
             state["reading_player_id"] = nxt
@@ -342,6 +417,10 @@ def _advance_once(
         return False
 
     if session.status == Status.RANKING:
+        if session.is_exhibition:
+            # Should not reach ranking in exhibition; recover by advancing.
+            advance_exhibition_after_reading(session, state, players)
+            return True
         if all(player_state(state, p.id).get("ranking") is not None for p in active):
             apply_rankings_and_advance(session, state, players)
             return True
@@ -351,14 +430,14 @@ def _advance_once(
 
 
 def maybe_advance(session: BlinkTwiceSession, state: dict) -> bool:
-    """Advance phases whose quorum is met. Waits (no advance) while fewer than MIN_PLAYERS are active."""
+    """Advance phases whose quorum is met. Waits while too few seats are active."""
     changed = False
     for _ in range(16):
         if session.status not in IN_GAME_STATUSES:
             break
         players = ordered_players(session)
         active = active_players(players, session.status)
-        if table_blocked(active):
+        if table_blocked(session, active):
             break
         if not _advance_once(session, state, players, active):
             break
@@ -426,9 +505,10 @@ def public_state(session: BlinkTwiceSession, players: list[BlinkTwicePlayer]) ->
         "skip_vote_count": len(active_skip_votes(state, active_ids)),
         "skip_votes_needed": skip_votes_needed(len(active)),
         "active_player_ids": [p.id for p in active],
-        "waiting_for_players": status in IN_GAME_STATUSES and table_blocked(active),
+        "waiting_for_players": status in IN_GAME_STATUSES and table_blocked(session, active),
         "reading_player_id": state.get("reading_player_id"),
-        "rank_places": required_rank_places(len(active)),
+        "rank_places": 0 if session.is_exhibition else required_rank_places(len(active)),
+        "is_exhibition": bool(session.is_exhibition),
         "players": players_out,
         "last_round": state.get("last_round"),
         "final_scores": state.get("final_scores") or [],
@@ -461,7 +541,9 @@ def hand_view(
         "paused": effective_paused(player, status),
         "can_edit_board": status == Status.COMPOSE and not submitted,
         "can_trash": status == Status.COMPOSE and submitted,
-        "rank_candidates": candidates,
-        "rank_places": required_rank_places(len(active), len(candidates)),
+        "rank_candidates": [] if session.is_exhibition else candidates,
+        "rank_places": (
+            0 if session.is_exhibition else required_rank_places(len(active), len(candidates))
+        ),
     }
     return base

@@ -32,7 +32,9 @@ from blinktwice.gameplay import (
     commit_session,
     effective_paused,
     hand_view,
+    max_players_for_session,
     maybe_advance,
+    min_active_needed,
     ordered_players,
     rank_candidates,
     required_rank_places,
@@ -169,7 +171,7 @@ def _session_payload(
     ).data
     if player is not None:
         payload["state"] = hand_view(session, players, player)
-        if session.status == Status.ENDED and player.user_id:
+        if session.status == Status.ENDED and player.user_id and not session.is_exhibition:
             payload["state"]["your_lifetime"] = lifetime_stats_for_user(
                 int(player.user_id), current_session_score=player.score
             )
@@ -210,6 +212,7 @@ def create_session(request):
             owner=request.user,
             round_count=data.get("round_count", constants.DEFAULT_ROUND_COUNT),
             tiles_per_round=data.get("tiles_per_round", constants.DEFAULT_TILES_PER_ROUND),
+            is_exhibition=bool(data.get("is_exhibition", False)),
         )
         player = BlinkTwicePlayer.objects.create(
             session=session,
@@ -325,8 +328,9 @@ def join_session(request, code: str):
         players = ordered_players(session)
         if session.status != Status.LOBBY:
             return _bad("This game has already started. New players cannot join.")
-        if len(players) >= constants.MAX_PLAYERS:
-            return _bad(f"This room is full ({constants.MAX_PLAYERS} players).")
+        cap = max_players_for_session(session)
+        if len(players) >= cap:
+            return _bad(f"This room is full ({cap} players).")
         if _display_name_taken(players, display_name):
             return _bad("That name is already in the room.")
         if user is not None and any(p.user_id == user.id for p in players):
@@ -399,12 +403,24 @@ def _clamp(value: float, lo: float, hi: float) -> float:
 def _act_update_settings(session, state, data, **_):
     if session.status != Status.LOBBY:
         return _bad("Settings can only change in the lobby.")
-    if "round_count" not in data and "tiles_per_round" not in data:
-        return _bad("Provide round_count and/or tiles_per_round.")
+    if (
+        "round_count" not in data
+        and "tiles_per_round" not in data
+        and "is_exhibition" not in data
+    ):
+        return _bad("Provide round_count, tiles_per_round, and/or is_exhibition.")
     if "round_count" in data:
         session.round_count = int(data["round_count"])
     if "tiles_per_round" in data:
         session.tiles_per_round = int(data["tiles_per_round"])
+    if "is_exhibition" in data:
+        want = bool(data["is_exhibition"])
+        if want and len(ordered_players(session)) > constants.MAX_EXHIBITION_PLAYERS:
+            return _bad(
+                f"Exhibition mode is for {constants.MAX_EXHIBITION_PLAYERS} players. "
+                "Ask extra guests to leave first."
+            )
+        session.is_exhibition = want
     return None
 
 
@@ -412,8 +428,14 @@ def _act_start_game(session, state, players, **_):
     if session.status != Status.LOBBY:
         return _bad("Game already started.")
     seated = [p for p in players if not p.host_paused]
-    if len(seated) < constants.MIN_PLAYERS:
-        return _bad(f"At least {constants.MIN_PLAYERS} players are required.")
+    needed = min_active_needed(session)
+    if session.is_exhibition:
+        if len(seated) != constants.MAX_EXHIBITION_PLAYERS:
+            return _bad(
+                f"Exhibition mode needs exactly {constants.MAX_EXHIBITION_PLAYERS} players."
+            )
+    elif len(seated) < needed:
+        return _bad(f"At least {needed} players are required.")
     if not has_drawable_prompt(session):
         return _bad("No prompts are available. Ask a staff member to add some.")
     start_game(session, players)
@@ -465,7 +487,8 @@ def _act_vote_skip(session, state, actor, **_):
     if actor.id in votes:
         return _bad("You already voted to skip this prompt.")
     state["skip_votes"] = votes + [actor.id]
-    bump_user_stats(actor.user_id, prompts_skip_voted=1)
+    if not session.is_exhibition:
+        bump_user_stats(actor.user_id, prompts_skip_voted=1)
     return None
 
 
@@ -494,7 +517,8 @@ def _act_submit_note(session, state, actor, **_):
     ps["trash"] = []
     word_ids = {int(t["id"]) for t in board}
     BlinkTwiceWord.objects.filter(id__in=word_ids).update(times_submitted=F("times_submitted") + 1)
-    bump_user_stats(actor.user_id, notes_submitted=1, words_played=len(board))
+    if not session.is_exhibition:
+        bump_user_stats(actor.user_id, notes_submitted=1, words_played=len(board))
     return None
 
 
@@ -509,6 +533,8 @@ def _act_pass_reading(session, state, actor, **_):
 
 
 def _act_submit_ranking(session, state, players, actor, data, **_):
+    if session.is_exhibition:
+        return _bad("Exhibition mode has no ranking.")
     if session.status != Status.RANKING:
         return _bad("Ranking is not open.")
     places = data.get("places")
@@ -546,8 +572,9 @@ def _act_set_player_paused(session, state, players, data, **_):
         remaining = [
             p for p in players if p.id != target.id and not effective_paused(p, session.status)
         ]
-        if len(remaining) < constants.MIN_PLAYERS:
-            return _bad(f"Pausing would leave fewer than {constants.MIN_PLAYERS} active players.")
+        needed = min_active_needed(session)
+        if len(remaining) < needed:
+            return _bad(f"Pausing would leave fewer than {needed} active players.")
     target.host_paused = bool(paused_flag)
     target.save(update_fields=["host_paused", "updated_at"])
     return None

@@ -867,6 +867,7 @@ def _count_ended_blinktwice_sessions_for_user(user_id: int) -> int:
         BlinkTwiceSession.objects.filter(
             status=BlinkTwiceSession.Status.ENDED,
             current_round__gte=1,
+            is_exhibition=False,
             players__user_id=user_id,
         )
         .distinct()
@@ -887,7 +888,7 @@ def evaluate_after_blinktwice_session_ended(session_id: int) -> None:
     from blinktwice.models import BlinkTwiceGameResult, BlinkTwicePlayer, BlinkTwiceSession
 
     session = BlinkTwiceSession.objects.filter(pk=session_id).first()
-    if session is None or session.status != BlinkTwiceSession.Status.ENDED:
+    if session is None or session.status != BlinkTwiceSession.Status.ENDED or session.is_exhibition:
         return
 
     player_user_ids = list(

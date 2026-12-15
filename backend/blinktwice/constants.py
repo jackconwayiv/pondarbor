@@ -1,5 +1,8 @@
 MAX_PLAYERS = 8
 MIN_PLAYERS = 3
+# Two-player practice mode: no ranking/scores/achievements/lifetime; still unlocks propose.
+MIN_EXHIBITION_PLAYERS = 2
+MAX_EXHIBITION_PLAYERS = 2
 
 DEFAULT_ROUND_COUNT = 5
 DEFAULT_TILES_PER_ROUND = 28

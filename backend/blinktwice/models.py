@@ -40,6 +40,8 @@ class BlinkTwiceSession(models.Model):
     round_count = models.PositiveIntegerField(default=constants.DEFAULT_ROUND_COUNT)
     tiles_per_round = models.PositiveIntegerField(default=constants.DEFAULT_TILES_PER_ROUND)
     current_round = models.PositiveIntegerField(default=0)
+    # Practice duo mode: skip ranking/scoring; does not count for stats/achievements.
+    is_exhibition = models.BooleanField(default=False)
     ended_reason = models.CharField(max_length=40, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

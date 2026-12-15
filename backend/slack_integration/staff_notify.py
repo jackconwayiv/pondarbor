@@ -8,10 +8,14 @@ from django.conf import settings
 from django.contrib.auth import get_user_model
 
 from slack_integration.dm_queue import (
+    EVENT_STAFF_BLINKTWICE_PROMPT,
+    EVENT_STAFF_BLINKTWICE_WORD,
     EVENT_STAFF_CONTACT,
     EVENT_STAFF_PENDING_MEMBER,
     EVENT_STAFF_WHATIF,
     EVENT_STAFF_ZODIAC,
+    ref_blinktwice_prompt,
+    ref_blinktwice_word,
     ref_contact,
     ref_question,
     ref_user,
@@ -46,6 +50,10 @@ def whatif_admin_url() -> str:
 
 def staff_contact_url() -> str:
     return f"{pondarbor_origin()}/staff?tab=contact"
+
+
+def blinktwice_admin_url() -> str:
+    return f"{pondarbor_origin()}/blinktwice/admin"
 
 
 def _truncate_slack_text(text: str, *, max_len: int = 200) -> str:
@@ -246,6 +254,63 @@ def notify_staff_whatif_question_proposed(*, question) -> int:
         blocks=blocks,
         event_type=EVENT_STAFF_WHATIF,
         ref_key=ref_question(question.id),
+    )
+
+
+def _proposer_label(user_id: int | None) -> str:
+    if not user_id:
+        return "A member"
+    email = User.objects.filter(pk=user_id).values_list("email", flat=True).first()
+    return (email or "").strip() or "A member"
+
+
+def _blinktwice_review_blocks(*, text: str, kind: str, row_id: int) -> list[dict]:
+    return _staff_dm_blocks(
+        line=text,
+        elements=[
+            _action_button(
+                action_id=f"staff_blinktwice_{kind}_approve",
+                text="Approve",
+                value=str(row_id),
+                style="primary",
+            ),
+            _action_button(
+                action_id=f"staff_blinktwice_{kind}_reject",
+                text="Reject",
+                value=str(row_id),
+            ),
+            _link_button(text="Open Blink Twice Admin", url=blinktwice_admin_url()),
+        ],
+    )
+
+
+def notify_staff_blinktwice_word_proposed(*, word) -> int:
+    label = _proposer_label(word.proposed_by_id)
+    lines = [
+        f":eyes: *Blink Twice* — {label} proposed a word for review.",
+        f"*Word:* `{_truncate_slack_text(word.text, max_len=80)}` ({word.category})",
+    ]
+    text = "\n".join(lines)
+    return notify_all_staff(
+        text=text,
+        blocks=_blinktwice_review_blocks(text=text, kind="word", row_id=word.id),
+        event_type=EVENT_STAFF_BLINKTWICE_WORD,
+        ref_key=ref_blinktwice_word(word.id),
+    )
+
+
+def notify_staff_blinktwice_prompt_proposed(*, prompt) -> int:
+    label = _proposer_label(prompt.proposed_by_id)
+    lines = [f":eyes: *Blink Twice* — {label} proposed a prompt for review."]
+    snippet = _truncate_slack_text(prompt.text, max_len=280)
+    if snippet:
+        lines.append(f"*Prompt:* _{snippet}_")
+    text = "\n".join(lines)
+    return notify_all_staff(
+        text=text,
+        blocks=_blinktwice_review_blocks(text=text, kind="prompt", row_id=prompt.id),
+        event_type=EVENT_STAFF_BLINKTWICE_PROMPT,
+        ref_key=ref_blinktwice_prompt(prompt.id),
     )
 
 

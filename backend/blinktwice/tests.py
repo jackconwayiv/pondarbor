@@ -401,3 +401,163 @@ class RankingTests(BlinkTwiceGameTestBase):
                 user=self.host_user, achievement__slug="blinktwice_prime_suspect"
             ).exists()
         )
+
+
+def _approved_user(email: str, **extra) -> "User":
+    user = User.objects.create_user(email=email, password="secret12345", **extra)
+    user.account_status = User.AccountStatus.APPROVED
+    user.save(update_fields=["account_status"])
+    return user
+
+
+class ProposalTests(TestCase):
+    def setUp(self):
+        self.member = _approved_user("member@example.com")
+        self.member.profile.display_name = "Mel"
+        self.member.profile.blinktwice_completed_session = True
+        self.member.profile.save(update_fields=["display_name", "blinktwice_completed_session"])
+        self.staff = _approved_user("staff@example.com", is_staff=True)
+        self.client = APIClient()
+        self.client.force_authenticate(self.member)
+        self.staff_client = APIClient()
+        self.staff_client.force_authenticate(self.staff)
+
+    def _propose_word(self, text: str = "kumquat", category: str = "noun"):
+        return self.client.post(
+            "/api/v1/blinktwice/words/propose/", {"text": text, "category": category}, format="json"
+        )
+
+    def _propose_prompt(self, text: str = "Apologize to a goose"):
+        return self.client.post("/api/v1/blinktwice/prompts/propose/", {"text": text}, format="json")
+
+    def test_propose_requires_completed_game(self):
+        self.member.profile.blinktwice_completed_session = False
+        self.member.profile.save(update_fields=["blinktwice_completed_session"])
+        self.assertEqual(self._propose_word().status_code, 403)
+        self.assertEqual(self._propose_prompt().status_code, 403)
+        self.assertFalse(BlinkTwiceWord.objects.exists())
+        self.assertFalse(BlinkTwicePrompt.objects.exists())
+
+    def test_propose_creates_pending_inactive(self):
+        res = self._propose_word()
+        self.assertEqual(res.status_code, 201, res.content)
+        word = BlinkTwiceWord.objects.get(id=res.json()["id"])
+        self.assertEqual(word.review_status, "pending")
+        self.assertFalse(word.is_active)
+        self.assertEqual(word.proposed_by_id, self.member.id)
+
+        res = self._propose_prompt()
+        self.assertEqual(res.status_code, 201, res.content)
+        prompt = BlinkTwicePrompt.objects.get(id=res.json()["id"])
+        self.assertEqual(prompt.review_status, "pending")
+        self.assertFalse(prompt.is_active)
+        self.assertEqual(prompt.proposed_by_id, self.member.id)
+
+    def test_duplicate_rejected(self):
+        BlinkTwiceWord.objects.create(text="kumquat", category="noun")
+        BlinkTwicePrompt.objects.create(text="Apologize to a goose")
+        self.assertEqual(self._propose_word().status_code, 400)
+        self.assertEqual(self._propose_prompt().status_code, 400)
+        self.assertEqual(self._propose_prompt("  Apologize   to a goose ").status_code, 400)
+
+    def test_pending_count_and_staff_approve_reject(self):
+        word_id = self._propose_word().json()["id"]
+        prompt_id = self._propose_prompt().json()["id"]
+        self.assertEqual(self.client.get("/api/v1/blinktwice/pending-count/").status_code, 403)
+        counts = self.staff_client.get("/api/v1/blinktwice/pending-count/").json()
+        self.assertEqual(counts, {"pending_words": 1, "pending_prompts": 1, "pending_count": 2})
+
+        listed = self.staff_client.get("/api/v1/blinktwice/words/").json()
+        self.assertEqual(listed[0]["id"], word_id)
+        self.assertEqual(listed[0]["proposed_by"]["email"], "member@example.com")
+        self.assertEqual(listed[0]["proposed_by"]["display_name"], "Mel")
+
+        res = self.staff_client.patch(
+            f"/api/v1/blinktwice/words/{word_id}/",
+            {"review_status": "approved", "is_active": True},
+            format="json",
+        )
+        self.assertEqual(res.status_code, 200, res.content)
+        word = BlinkTwiceWord.objects.get(id=word_id)
+        self.assertEqual(word.review_status, "approved")
+        self.assertTrue(word.is_active)
+
+        res = self.staff_client.patch(
+            f"/api/v1/blinktwice/prompts/{prompt_id}/",
+            {"review_status": "rejected", "is_active": False},
+            format="json",
+        )
+        self.assertEqual(res.status_code, 200, res.content)
+        prompt = BlinkTwicePrompt.objects.get(id=prompt_id)
+        self.assertEqual(prompt.review_status, "rejected")
+        self.assertFalse(prompt.is_active)
+
+        counts = self.staff_client.get("/api/v1/blinktwice/pending-count/").json()
+        self.assertEqual(counts["pending_count"], 0)
+
+    def test_action_helpers_require_pending_and_staff(self):
+        from blinktwice.actions import BlinkTwiceActionError, approve_proposed_word, reject_proposed_prompt
+
+        word_id = self._propose_word().json()["id"]
+        prompt_id = self._propose_prompt().json()["id"]
+        with self.assertRaises(BlinkTwiceActionError):
+            approve_proposed_word(staff_user=self.member, word_id=word_id)
+        approve_proposed_word(staff_user=self.staff, word_id=word_id)
+        with self.assertRaises(BlinkTwiceActionError):
+            approve_proposed_word(staff_user=self.staff, word_id=word_id)
+        reject_proposed_prompt(staff_user=self.staff, prompt_id=prompt_id)
+        prompt = BlinkTwicePrompt.objects.get(id=prompt_id)
+        self.assertEqual(prompt.review_status, "rejected")
+        self.assertFalse(prompt.is_active)
+
+    def test_tipster_unlocks_at_five_approved(self):
+        from blinktwice.actions import approve_proposed_prompt, approve_proposed_word
+
+        ids = [("w", self._propose_word(f"word{i}").json()["id"]) for i in range(3)]
+        ids += [("p", self._propose_prompt(f"Prompt idea {i}").json()["id"]) for i in range(2)]
+
+        def has_tipster() -> bool:
+            return UserAchievement.objects.filter(
+                user=self.member, achievement__slug="blinktwice_tipster"
+            ).exists()
+
+        for idx, (kind, row_id) in enumerate(ids):
+            self.assertFalse(has_tipster(), f"unlocked early at {idx}")
+            if kind == "w":
+                approve_proposed_word(staff_user=self.staff, word_id=row_id)
+            else:
+                approve_proposed_prompt(staff_user=self.staff, prompt_id=row_id)
+        self.assertTrue(has_tipster())
+
+    def test_staff_pending_summary_includes_blinktwice(self):
+        self._propose_word()
+        self._propose_prompt()
+        body = self.staff_client.get("/api/v1/users/staff/pending-summary/").json()
+        self.assertEqual(body["pending_blinktwice"], 2)
+
+
+class PromptCreditTests(BlinkTwiceGameTestBase):
+    def _hand(self, pid: int) -> dict:
+        return self.client.get(
+            f"/api/v1/blinktwice/sessions/{self.code}/hand/",
+            HTTP_X_BLINKTWICE_PLAYER_TOKEN=self.tokens[pid],
+        ).json()
+
+    def test_staff_seeded_prompt_has_no_credit(self):
+        self._create_room(guests=2)
+        body = self._start()
+        self.assertIsNone(body["state"]["proposed_by"])
+
+    def test_community_prompt_credit_in_session_and_hand(self):
+        proposer = _approved_user("proposer@example.com")
+        proposer.profile.display_name = "Pat"
+        proposer.profile.save(update_fields=["display_name"])
+        BlinkTwicePrompt.objects.all().update(proposed_by=proposer)
+        self._create_room(guests=2)
+        body = self._start()
+        self.assertEqual(body["state"]["proposed_by"]["display_name"], "Pat")
+        self.assertIn("avatar_url", body["state"]["proposed_by"])
+        hand = self._hand(self._player_ids()[1])
+        self.assertEqual(hand["state"]["proposed_by"]["display_name"], "Pat")
+        public = self.client.get(f"/api/v1/blinktwice/sessions/{self.code}/").json()
+        self.assertEqual(public["state"]["proposed_by"]["display_name"], "Pat")

@@ -1,4 +1,4 @@
-import { Box, Collapsible, Heading, HStack, SimpleGrid, Stack, Text } from "@chakra-ui/react";
+import { Box, Collapsible, Heading, HStack, Image, SimpleGrid, Stack, Text } from "@chakra-ui/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 
@@ -60,6 +60,7 @@ function seatStatusIcon(p: BlinkTwicePlayer, session: BlinkTwiceSessionState): s
 }
 
 function PromptCard({ game }: { game: BlinkTwiceGameState }) {
+  const credit = game.proposed_by?.display_name ? game.proposed_by : null;
   return (
     <BlinkTwiceCard bg="#fffdf6" borderColor="#e0d6bf">
       <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted" textTransform="uppercase" letterSpacing="0.1em">
@@ -68,6 +69,16 @@ function PromptCard({ game }: { game: BlinkTwiceGameState }) {
       <Text fontFamily="Georgia, 'Times New Roman', serif" fontSize={{ base: "lg", md: "xl" }} fontWeight="bold" lineHeight="short">
         {game.prompt_text ?? "…"}
       </Text>
+      {credit ? (
+        <HStack gap="1.5" pt="1">
+          {credit.avatar_url ? (
+            <Image src={credit.avatar_url} alt="" w="1.25rem" h="1.25rem" borderRadius="full" objectFit="cover" />
+          ) : null}
+          <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
+            Prompt submitted by {credit.display_name}
+          </Text>
+        </HStack>
+      ) : null}
     </BlinkTwiceCard>
   );
 }

@@ -196,3 +196,41 @@ class StaffSlackNotifyTests(TestCase):
         with mock.patch("slack_integration.staff_notify.notify_pondarbor_user_dm", return_value={"ok": True}) as mock_dm:
             notify_staff_whatif_question_proposed(question=q)
         self.assertIn("danced", mock_dm.call_args.kwargs["text"])
+
+    @mock.patch("slack_integration.staff_notify.notify_pondarbor_user_dm")
+    def test_blinktwice_propose_notifies_staff(self, mock_dm):
+        mock_dm.return_value = {"ok": True}
+        member = User.objects.create_user(email="bt@example.com", password="secret12345")
+        member.account_status = User.AccountStatus.APPROVED
+        member.save(update_fields=["account_status"])
+        profile = Profile.objects.get(user=member)
+        profile.blinktwice_completed_session = True
+        profile.save(update_fields=["blinktwice_completed_session"])
+        client = self.client
+        client.force_login(member)
+        with self.captureOnCommitCallbacks(execute=True):
+            resp = client.post(
+                "/api/v1/blinktwice/words/propose/",
+                {"text": "kumquat", "category": "noun"},
+                content_type="application/json",
+            )
+        self.assertEqual(resp.status_code, 201, resp.content)
+        kwargs = mock_dm.call_args.kwargs
+        self.assertIn("bt@example.com", kwargs["text"])
+        self.assertIn("kumquat", kwargs["text"])
+        blocks_str = str(kwargs["blocks"])
+        self.assertIn("staff_blinktwice_word_approve", blocks_str)
+        self.assertIn("staff_blinktwice_word_reject", blocks_str)
+        self.assertIn("/blinktwice/admin", blocks_str)
+
+        with self.captureOnCommitCallbacks(execute=True):
+            resp = client.post(
+                "/api/v1/blinktwice/prompts/propose/",
+                {"text": "Explain taxes to a cat"},
+                content_type="application/json",
+            )
+        self.assertEqual(resp.status_code, 201, resp.content)
+        kwargs = mock_dm.call_args.kwargs
+        self.assertIn("Explain taxes", kwargs["text"])
+        self.assertIn("staff_blinktwice_prompt_approve", str(kwargs["blocks"]))
+        self.assertEqual(mock_dm.call_count, 2)

@@ -15,6 +15,8 @@ Policy (aligned with planning doc):
   (stale abandoned lobbies do not count).
 - **Blink Twice Prime Suspect**: unique leader after the final round (BlinkTwiceGameResult with a
   non-null `winner_user`) in a room with >= 3 seats.
+- **Blink Twice Tipster**: approved non-deleted words + prompts with `proposed_by_id`; unlock at >= 5.
+  Evaluated when a proposal transitions to approved and in backfill.
 """
 
 from __future__ import annotations
@@ -35,6 +37,7 @@ SLUG_WHATIF_WARRIOR = "whatif_warrior"
 SLUG_WHATIF_DECE_PROPOSER = "whatif_dece_proposer"
 SLUG_BLINKTWICE_KEY_WITNESS = "blinktwice_key_witness"
 SLUG_BLINKTWICE_PRIME_SUSPECT = "blinktwice_prime_suspect"
+SLUG_BLINKTWICE_TIPSTER = "blinktwice_tipster"
 SLUG_PONDCLICKER_TIER_1 = "pondclicker_tier_1_pond"
 SLUG_PONDCLICKER_TIER_2 = "pondclicker_tier_2_pond"
 SLUG_PONDCLICKER_TIER_3 = "pondclicker_tier_3_pond"
@@ -178,6 +181,7 @@ WHATIF_WARRIOR_MIN_SESSIONS = 5
 WHATIF_DECE_PROPOSER_MIN_APPROVED = 5
 BLINKTWICE_KEY_WITNESS_MIN_SESSIONS = 5
 BLINKTWICE_PRIME_SUSPECT_MIN_PLAYERS = 3
+BLINKTWICE_TIPSTER_MIN_APPROVED = 5
 SHARING_IS_CARING_MIN_ITEMS = 5
 TASTY_PLANS_MIN_FILLED_SLOTS = 14
 SMORGASBORD_MIN_MEALS = 20
@@ -896,6 +900,16 @@ def evaluate_after_blinktwice_session_ended(session_id: int) -> None:
     )
 
 
+def evaluate_blinktwice_tipster_for_user(user_id: int) -> None:
+    """Unlock when enough of the user's word/prompt proposals were approved (non-deleted)."""
+    from blinktwice.models import BlinkTwicePrompt, BlinkTwiceWord, ReviewStatus
+
+    approved = {"proposed_by_id": user_id, "review_status": ReviewStatus.APPROVED, "deleted_at__isnull": True}
+    n = BlinkTwiceWord.objects.filter(**approved).count() + BlinkTwicePrompt.objects.filter(**approved).count()
+    if n >= BLINKTWICE_TIPSTER_MIN_APPROVED:
+        _try_unlock(user_id, SLUG_BLINKTWICE_TIPSTER)
+
+
 def achievement_rows_for_user(
     user,
     *,
@@ -965,12 +979,20 @@ def backfill_all_achievements() -> None:
                 context={"session_id": result.session_id},
             )
 
-    from blinktwice.models import BlinkTwiceSession
+    from blinktwice.models import BlinkTwicePrompt, BlinkTwiceSession, BlinkTwiceWord
 
     for session_id in BlinkTwiceSession.objects.filter(
         status=BlinkTwiceSession.Status.ENDED, current_round__gte=1
     ).values_list("pk", flat=True):
         evaluate_after_blinktwice_session_ended(session_id)
+
+    blinktwice_proposer_ids = set(
+        BlinkTwiceWord.objects.exclude(proposed_by_id__isnull=True).values_list("proposed_by_id", flat=True)
+    ) | set(
+        BlinkTwicePrompt.objects.exclude(proposed_by_id__isnull=True).values_list("proposed_by_id", flat=True)
+    )
+    for uid in blinktwice_proposer_ids:
+        evaluate_blinktwice_tipster_for_user(uid)
 
     for inst in MealPlanInstance.objects.iterator():
         if _filled_meal_instance_slot_count(inst.pk) >= TASTY_PLANS_MIN_FILLED_SLOTS:

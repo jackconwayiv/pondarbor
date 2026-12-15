@@ -118,12 +118,15 @@ def _increment_word_counter(field: str, counts: Counter) -> None:
 
 def begin_round(session: BlinkTwiceSession, state: dict, players: list[BlinkTwicePlayer]) -> bool:
     """Draw a prompt and reset per-round flags. Ends the session when the deck is empty."""
+    from blinktwice.serializers import prompt_proposer_credit
+
     prompt = draw_prompt(session)
     if prompt is None:
         end_session(session, state, reason=ENDED_NO_MORE_PROMPTS)
         return False
     state["prompt_id"] = prompt.id
     state["prompt_text"] = prompt.text
+    state["prompt_proposed_by"] = prompt_proposer_credit(prompt.proposed_by_id)
     state["skip_votes"] = []
     state["reading_player_id"] = None
     for p in players:
@@ -418,6 +421,7 @@ def public_state(session: BlinkTwiceSession, players: list[BlinkTwicePlayer]) ->
         "tiles_per_round": session.tiles_per_round,
         "prompt_id": state.get("prompt_id"),
         "prompt_text": state.get("prompt_text"),
+        "proposed_by": state.get("prompt_proposed_by"),
         "skip_votes": skip_votes,
         "skip_vote_count": len(active_skip_votes(state, active_ids)),
         "skip_votes_needed": skip_votes_needed(len(active)),

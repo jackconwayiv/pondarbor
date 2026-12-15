@@ -196,6 +196,8 @@ def _pending_incoming_friend_request_count(user):
 
 def _staff_pending_summary_payload():
     """Same JSON object as GET staff/pending-summary/."""
+    from blinktwice.models import BlinkTwicePrompt, BlinkTwiceWord
+    from blinktwice.models import ReviewStatus as BlinkTwiceReviewStatus
     from whatif.models import WhatIfQuestion
     from zodiac.models import AstroProfile
 
@@ -206,6 +208,11 @@ def _staff_pending_summary_payload():
         review_status=WhatIfQuestion.ReviewStatus.PENDING,
         deleted_at__isnull=True,
     ).count()
+    blinktwice_pending = {"review_status": BlinkTwiceReviewStatus.PENDING, "deleted_at__isnull": True}
+    pending_blinktwice = (
+        BlinkTwiceWord.objects.filter(**blinktwice_pending).count()
+        + BlinkTwicePrompt.objects.filter(**blinktwice_pending).count()
+    )
     unread_messages = ContactMessage.objects.filter(read_at__isnull=True)
     contact_agg = unread_messages.aggregate(
         contact_messages_count=Count("id"),
@@ -218,6 +225,7 @@ def _staff_pending_summary_payload():
     return {
         "pending_members": pending_members,
         "pending_whatif_questions": pending_whatif,
+        "pending_blinktwice": pending_blinktwice,
         "contact_messages_count": contact_agg["contact_messages_count"] or 0,
         "latest_contact_message_id": contact_agg["latest_contact_message_id"],
         "pending_zodiac_charts": pending_zodiac_charts,

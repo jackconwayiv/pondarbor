@@ -5,6 +5,7 @@ import type {
   BlinkTwiceFullLifetimeStats,
   BlinkTwiceJoinResponse,
   BlinkTwiceMySessionsResponse,
+  BlinkTwicePendingCount,
   BlinkTwicePromptAdmin,
   BlinkTwiceResumeHostResponse,
   BlinkTwiceReviewStatus,
@@ -379,4 +380,42 @@ export function bulkImportBlinkTwicePrompts(
   text: string,
 ): Promise<{ created_count: number; skipped: string[]; prompts: BlinkTwicePromptAdmin[] }> {
   return bulkImport("prompts/bulk-import/", accessToken, { text });
+}
+
+/** Staff: approve (activates) or reject (deactivates) a pending proposal. */
+export function blinkTwiceReviewPatch(approve: boolean): { review_status: BlinkTwiceReviewStatus; is_active: boolean } {
+  return approve
+    ? { review_status: "approved", is_active: true }
+    : { review_status: "rejected", is_active: false };
+}
+
+export async function fetchBlinkTwicePendingCount(accessToken: string): Promise<BlinkTwicePendingCount> {
+  const response = await fetch(adminUrl("pending-count/"), { headers: jsonHeaders(accessToken) });
+  return expectJson(response, "Failed to load pending count");
+}
+
+// --- Member proposals (requires one completed game) ---
+
+export async function proposeBlinkTwiceWord(
+  accessToken: string,
+  payload: { text: string; category: BlinkTwiceCategory },
+): Promise<BlinkTwiceWordAdmin> {
+  const response = await fetch(adminUrl("words/propose/"), {
+    method: "POST",
+    headers: jsonHeaders(accessToken),
+    body: JSON.stringify(payload),
+  });
+  return expectJson(response, "Failed to submit word");
+}
+
+export async function proposeBlinkTwicePrompt(
+  accessToken: string,
+  payload: { text: string },
+): Promise<BlinkTwicePromptAdmin> {
+  const response = await fetch(adminUrl("prompts/propose/"), {
+    method: "POST",
+    headers: jsonHeaders(accessToken),
+    body: JSON.stringify(payload),
+  });
+  return expectJson(response, "Failed to submit prompt");
 }

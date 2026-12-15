@@ -1,6 +1,7 @@
 from django.urls import path
 
 from blinktwice.views import (
+    admin_pending_count,
     admin_prompt_detail,
     admin_prompts,
     admin_prompts_bulk_import,
@@ -13,6 +14,8 @@ from blinktwice.views import (
     join_session,
     list_my_sessions,
     my_lifetime_stats,
+    propose_prompt,
+    propose_word,
     resume_host_session,
     session_action,
     session_state,
@@ -20,11 +23,14 @@ from blinktwice.views import (
 
 urlpatterns = [
     path("health/", health),
+    path("pending-count/", admin_pending_count),
     path("words/", admin_words),
     path("words/bulk-import/", admin_words_bulk_import),
+    path("words/propose/", propose_word),
     path("words/<int:word_id>/", admin_word_detail),
     path("prompts/", admin_prompts),
     path("prompts/bulk-import/", admin_prompts_bulk_import),
+    path("prompts/propose/", propose_prompt),
     path("prompts/<int:prompt_id>/", admin_prompt_detail),
     path("lifetime-stats/", my_lifetime_stats),
     path("sessions/", create_session),

@@ -27,6 +27,22 @@ def players_avatar_url_by_user_id(players) -> dict[int, str]:
     return out
 
 
+def prompt_proposer_credit(user_id: int | None) -> dict | None:
+    """Public in-game credit for a community prompt; None for staff-seeded prompts."""
+    if not user_id:
+        return None
+    from users.avatar_url import profile_avatar_url
+    from users.models import Profile
+
+    prof = Profile.objects.filter(user_id=user_id).first()
+    if prof is None:
+        return {"display_name": "", "avatar_url": ""}
+    return {
+        "display_name": (prof.display_name or "").strip(),
+        "avatar_url": profile_avatar_url(prof),
+    }
+
+
 def players_serializer_context(session: BlinkTwiceSession, players) -> dict:
     return {
         "blinktwice_player_avatar_urls": players_avatar_url_by_user_id(players),
@@ -180,7 +196,45 @@ def _validate_review_status(value: str) -> str:
     return value
 
 
-class BlinkTwiceWordAdminSerializer(serializers.ModelSerializer):
+def _validated_word_text(value: str, *, exclude_id: int | None = None) -> str:
+    try:
+        text = validate_text_field("text", value, max_length=constants.WORD_TEXT_MAX)
+    except ValueError as exc:
+        raise serializers.ValidationError(str(exc)) from exc
+    clash = BlinkTwiceWord.objects.filter(text=text, deleted_at__isnull=True)
+    if exclude_id is not None:
+        clash = clash.exclude(id=exclude_id)
+    if clash.exists():
+        raise serializers.ValidationError("That word already exists.")
+    return text
+
+
+def _validated_prompt_text(value: str, *, reject_duplicates: bool) -> str:
+    try:
+        text = validate_text_field("text", value, max_length=constants.PROMPT_TEXT_MAX)
+    except ValueError as exc:
+        raise serializers.ValidationError(str(exc)) from exc
+    if reject_duplicates and BlinkTwicePrompt.objects.filter(text=text, deleted_at__isnull=True).exists():
+        raise serializers.ValidationError("That prompt already exists.")
+    return text
+
+
+class _ProposedByMixin(serializers.Serializer):
+    proposed_by = serializers.SerializerMethodField()
+
+    def get_proposed_by(self, obj) -> dict | None:
+        user = obj.proposed_by if obj.proposed_by_id else None
+        if user is None:
+            return None
+        profile = getattr(user, "profile", None)
+        return {
+            "id": user.id,
+            "email": user.email or "",
+            "display_name": (getattr(profile, "display_name", "") or "").strip(),
+        }
+
+
+class BlinkTwiceWordAdminSerializer(_ProposedByMixin, serializers.ModelSerializer):
     avg_points = serializers.SerializerMethodField()
 
     class Meta:
@@ -191,6 +245,7 @@ class BlinkTwiceWordAdminSerializer(serializers.ModelSerializer):
             "category",
             "is_active",
             "review_status",
+            "proposed_by",
             "deleted_at",
             "times_dealt",
             "times_submitted",
@@ -221,19 +276,12 @@ class BlinkTwiceWordAdminSerializer(serializers.ModelSerializer):
         return _validate_review_status(value)
 
     def validate_text(self, value: str) -> str:
-        try:
-            text = validate_text_field("text", value, max_length=constants.WORD_TEXT_MAX)
-        except ValueError as exc:
-            raise serializers.ValidationError(str(exc)) from exc
-        clash = BlinkTwiceWord.objects.filter(text=text, deleted_at__isnull=True)
-        if self.instance is not None:
-            clash = clash.exclude(id=self.instance.id)
-        if clash.exists():
-            raise serializers.ValidationError("That word already exists.")
-        return text
+        return _validated_word_text(
+            value, exclude_id=self.instance.id if self.instance is not None else None
+        )
 
 
-class BlinkTwicePromptAdminSerializer(serializers.ModelSerializer):
+class BlinkTwicePromptAdminSerializer(_ProposedByMixin, serializers.ModelSerializer):
     class Meta:
         model = BlinkTwicePrompt
         fields = [
@@ -241,6 +289,7 @@ class BlinkTwicePromptAdminSerializer(serializers.ModelSerializer):
             "text",
             "is_active",
             "review_status",
+            "proposed_by",
             "deleted_at",
             "times_used",
             "times_skipped",
@@ -260,7 +309,19 @@ class BlinkTwicePromptAdminSerializer(serializers.ModelSerializer):
         return _validate_review_status(value)
 
     def validate_text(self, value: str) -> str:
-        try:
-            return validate_text_field("text", value, max_length=constants.PROMPT_TEXT_MAX)
-        except ValueError as exc:
-            raise serializers.ValidationError(str(exc)) from exc
+        return _validated_prompt_text(value, reject_duplicates=False)
+
+
+class BlinkTwiceWordProposeSerializer(serializers.Serializer):
+    text = serializers.CharField(max_length=constants.WORD_TEXT_MAX * 2)
+    category = serializers.ChoiceField(choices=BlinkTwiceWord.Category.choices)
+
+    def validate_text(self, value: str) -> str:
+        return _validated_word_text(value)
+
+
+class BlinkTwicePromptProposeSerializer(serializers.Serializer):
+    text = serializers.CharField(max_length=constants.PROMPT_TEXT_MAX * 2)
+
+    def validate_text(self, value: str) -> str:
+        return _validated_prompt_text(value, reject_duplicates=True)

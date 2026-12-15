@@ -1,4 +1,4 @@
-import { Box, Heading, HStack, Input, Stack, Table, Tabs, Text, Textarea } from "@chakra-ui/react";
+import { Badge, Box, Heading, HStack, Input, Stack, Table, Tabs, Text, Textarea } from "@chakra-ui/react";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { useAppSession } from "../auth/AppSessionContext";
@@ -16,12 +16,14 @@ import { fullBleedStackProps } from "../responsive";
 import {
   BLINKTWICE_LIST_FILTER_LABELS,
   BLINKTWICE_LIST_FILTERS,
+  blinkTwiceReviewPatch,
   bulkImportBlinkTwicePrompts,
   bulkImportBlinkTwiceWords,
   createBlinkTwicePrompt,
   createBlinkTwiceWord,
   deleteBlinkTwicePrompt,
   deleteBlinkTwiceWord,
+  fetchBlinkTwicePendingCount,
   listBlinkTwicePrompts,
   listBlinkTwiceWords,
   patchBlinkTwicePrompt,
@@ -32,21 +34,88 @@ import { BlinkTwiceError, BlinkTwiceShell } from "./BlinkTwiceBits";
 import {
   BLINKTWICE_CATEGORIES,
   type BlinkTwiceCategory,
+  type BlinkTwicePendingCount,
+  type BlinkTwiceProposer,
   type BlinkTwicePromptAdmin,
+  type BlinkTwiceReviewStatus,
   type BlinkTwiceWordAdmin,
 } from "./types";
 
 type SortDir = "asc" | "desc";
 type SortState<K extends string> = { key: K; dir: SortDir };
 
-function sortRows<T, K extends string>(rows: T[], sort: SortState<K>, get: (row: T, key: K) => string | number) {
+/** Column sort, with pending proposals always pinned to the top. */
+function sortRows<T extends { review_status: BlinkTwiceReviewStatus }, K extends string>(
+  rows: T[],
+  sort: SortState<K>,
+  get: (row: T, key: K) => string | number,
+) {
   const mul = sort.dir === "asc" ? 1 : -1;
   return [...rows].sort((a, b) => {
+    const pend = Number(b.review_status === "pending") - Number(a.review_status === "pending");
+    if (pend !== 0) return pend;
     const va = get(a, sort.key);
     const vb = get(b, sort.key);
     if (typeof va === "number" && typeof vb === "number") return (va - vb) * mul;
     return String(va).localeCompare(String(vb)) * mul;
   });
+}
+
+function ProposedByMeta({ proposer }: { proposer: BlinkTwiceProposer | null }) {
+  if (!proposer) return null;
+  const label = proposer.display_name || proposer.email || `User ${proposer.id}`;
+  return (
+    <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
+      Proposed by {label}
+      {proposer.display_name && proposer.email ? ` (${proposer.email})` : ""}
+    </Text>
+  );
+}
+
+/** Active cell: pending rows get a badge (toggle is meaningless until reviewed). */
+function ActiveCell({
+  status,
+  isActive,
+  busy,
+  onToggle,
+}: {
+  status: BlinkTwiceReviewStatus;
+  isActive: boolean;
+  busy: boolean;
+  onToggle: () => void;
+}) {
+  if (status === "pending") {
+    return (
+      <Badge bg="yellow.200" color="black">
+        Pending
+      </Badge>
+    );
+  }
+  return (
+    <HStack gap="1">
+      <PondButton size="xs" variant="outline" colorPalette={isActive ? "lilypad" : "sky"} disabled={busy} onClick={onToggle}>
+        {isActive ? "On" : "Off"}
+      </PondButton>
+      {status === "rejected" ? (
+        <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
+          rejected
+        </Text>
+      ) : null}
+    </HStack>
+  );
+}
+
+function ReviewButtons({ busy, onReview }: { busy: boolean; onReview: (approve: boolean) => void }) {
+  return (
+    <>
+      <PondButton size="xs" disabled={busy} onClick={() => onReview(true)}>
+        Approve
+      </PondButton>
+      <PondButton size="xs" variant="outline" colorPalette="nautical" disabled={busy} onClick={() => onReview(false)}>
+        Reject
+      </PondButton>
+    </>
+  );
 }
 
 function SortHeader<K extends string>({
@@ -211,7 +280,7 @@ function ListFilterSelect({
 
 type WordSortKey = "text" | "category" | "times_dealt" | "times_submitted" | "times_trashed" | "avg_points";
 
-function WordsAdmin() {
+function WordsAdmin({ onChanged }: { onChanged: () => void }) {
   const { getApiAccessToken } = useAppSession();
   const [words, setWords] = useState<BlinkTwiceWordAdmin[]>([]);
   const [query, setQuery] = useState("");
@@ -236,13 +305,14 @@ function WordsAdmin() {
       setError(null);
       try {
         await fn(await getApiAccessToken());
+        onChanged();
       } catch (e) {
         setError(e instanceof Error ? e.message : "Request failed.");
       } finally {
         setBusy(false);
       }
     },
-    [getApiAccessToken],
+    [getApiAccessToken, onChanged],
   );
 
   const load = useCallback(
@@ -355,13 +425,14 @@ function WordsAdmin() {
             {sorted.map((w) => {
               const editing = editingId === w.id;
               return (
-                <Table.Row key={w.id} opacity={w.is_active ? 1 : 0.55}>
+                <Table.Row key={w.id} opacity={w.is_active || w.review_status === "pending" ? 1 : 0.55}>
                   <Table.Cell>
                     {editing ? (
                       <Input {...PANEL_FIELD_PROPS} size="xs" value={editText} onChange={(e) => setEditText(e.target.value)} />
                     ) : (
                       <Text fontWeight="medium">{w.text}</Text>
                     )}
+                    <ProposedByMeta proposer={w.proposed_by} />
                   </Table.Cell>
                   <Table.Cell>
                     {editing ? (
@@ -375,22 +446,30 @@ function WordsAdmin() {
                   <Table.Cell textAlign="end">{w.times_trashed}</Table.Cell>
                   <Table.Cell textAlign="end">{w.avg_points.toFixed(2)}</Table.Cell>
                   <Table.Cell>
-                    <PondButton
-                      size="xs"
-                      variant="outline"
-                      colorPalette={w.is_active ? "lilypad" : "sky"}
-                      disabled={busy}
-                      onClick={() =>
+                    <ActiveCell
+                      status={w.review_status}
+                      isActive={w.is_active}
+                      busy={busy}
+                      onToggle={() =>
                         void run(async (token) => {
                           replaceWord(await patchBlinkTwiceWord(token, w.id, { is_active: !w.is_active }));
                         })
                       }
-                    >
-                      {w.is_active ? "On" : "Off"}
-                    </PondButton>
+                    />
                   </Table.Cell>
                   <Table.Cell>
                     <HStack gap="1" justify="flex-end">
+                      {w.review_status === "pending" && !editing ? (
+                        <ReviewButtons
+                          busy={busy}
+                          onReview={(approve) =>
+                            void run(async (token) => {
+                              replaceWord(await patchBlinkTwiceWord(token, w.id, blinkTwiceReviewPatch(approve)));
+                              setNotice(`${approve ? "Approved" : "Rejected"} “${w.text}”.`);
+                            })
+                          }
+                        />
+                      ) : null}
                       {editing ? (
                         <>
                           <PondButton
@@ -499,7 +578,7 @@ function WordsAdmin() {
 
 type PromptSortKey = "text" | "times_used" | "times_skipped";
 
-function PromptsAdmin() {
+function PromptsAdmin({ onChanged }: { onChanged: () => void }) {
   const { getApiAccessToken } = useAppSession();
   const [prompts, setPrompts] = useState<BlinkTwicePromptAdmin[]>([]);
   const [query, setQuery] = useState("");
@@ -520,13 +599,14 @@ function PromptsAdmin() {
       setError(null);
       try {
         await fn(await getApiAccessToken());
+        onChanged();
       } catch (e) {
         setError(e instanceof Error ? e.message : "Request failed.");
       } finally {
         setBusy(false);
       }
     },
-    [getApiAccessToken],
+    [getApiAccessToken, onChanged],
   );
 
   const load = useCallback(
@@ -630,7 +710,7 @@ function PromptsAdmin() {
             {sorted.map((p) => {
               const editing = editingId === p.id;
               return (
-                <Table.Row key={p.id} opacity={p.is_active ? 1 : 0.55}>
+                <Table.Row key={p.id} opacity={p.is_active || p.review_status === "pending" ? 1 : 0.55}>
                   <Table.Cell minW="16rem">
                     {editing ? (
                       <Textarea
@@ -643,26 +723,35 @@ function PromptsAdmin() {
                     ) : (
                       p.text
                     )}
+                    <ProposedByMeta proposer={p.proposed_by} />
                   </Table.Cell>
                   <Table.Cell textAlign="end">{p.times_used}</Table.Cell>
                   <Table.Cell textAlign="end">{p.times_skipped}</Table.Cell>
                   <Table.Cell>
-                    <PondButton
-                      size="xs"
-                      variant="outline"
-                      colorPalette={p.is_active ? "lilypad" : "sky"}
-                      disabled={busy}
-                      onClick={() =>
+                    <ActiveCell
+                      status={p.review_status}
+                      isActive={p.is_active}
+                      busy={busy}
+                      onToggle={() =>
                         void run(async (token) => {
                           replacePrompt(await patchBlinkTwicePrompt(token, p.id, { is_active: !p.is_active }));
                         })
                       }
-                    >
-                      {p.is_active ? "On" : "Off"}
-                    </PondButton>
+                    />
                   </Table.Cell>
                   <Table.Cell>
                     <HStack gap="1" justify="flex-end">
+                      {p.review_status === "pending" && !editing ? (
+                        <ReviewButtons
+                          busy={busy}
+                          onReview={(approve) =>
+                            void run(async (token) => {
+                              replacePrompt(await patchBlinkTwicePrompt(token, p.id, blinkTwiceReviewPatch(approve)));
+                              setNotice(approve ? "Prompt approved." : "Prompt rejected.");
+                            })
+                          }
+                        />
+                      ) : null}
                       {editing ? (
                         <>
                           <PondButton
@@ -757,10 +846,26 @@ function PromptsAdmin() {
 }
 
 export default function BlinkTwiceAdminPage() {
-  const { sessionUser, isAuthenticated } = useAppSession();
+  const { sessionUser, isAuthenticated, getApiAccessToken } = useAppSession();
   const [tab, setTab] = useState<"words" | "prompts">("words");
+  const [pending, setPending] = useState<BlinkTwicePendingCount | null>(null);
+  const isStaff = isAuthenticated && !!sessionUser?.user?.is_staff;
 
-  if (!isAuthenticated || !sessionUser?.user?.is_staff) {
+  const refreshPending = useCallback(() => {
+    void (async () => {
+      try {
+        setPending(await fetchBlinkTwicePendingCount(await getApiAccessToken()));
+      } catch {
+        /* count is informational; list errors surface in each tab */
+      }
+    })();
+  }, [getApiAccessToken]);
+
+  useEffect(() => {
+    if (isStaff) refreshPending();
+  }, [isStaff, refreshPending]);
+
+  if (!isStaff) {
     return (
       <BlinkTwiceShell>
         <Text fontSize={APP_TEXT_SIZES.body} p="2">
@@ -781,23 +886,35 @@ export default function BlinkTwiceAdminPage() {
                   👀 Blink Twice admin
                 </Heading>
                 <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
-                  Word magnets and round prompts. Inactive or deleted content is never dealt.
+                  Word magnets and round prompts. Inactive, pending, or deleted content is never dealt.
                 </Text>
+                {pending ? (
+                  <Text fontSize={APP_TEXT_SIZES.body} fontWeight="semibold" pt="1">
+                    Unreviewed: {pending.pending_count}
+                    {pending.pending_count > 0 ? (
+                      <Text as="span" fontWeight="normal" color="fg.muted">
+                        {" "}
+                        ({pending.pending_words} word{pending.pending_words === 1 ? "" : "s"} ·{" "}
+                        {pending.pending_prompts} prompt{pending.pending_prompts === 1 ? "" : "s"})
+                      </Text>
+                    ) : null}
+                  </Text>
+                ) : null}
               </Box>
             </Stack>
             <Tabs.List {...APP_SHELL_TAB_LIST_PROPS}>
               <Tabs.Trigger value="words" {...APP_SHELL_TAB_TRIGGER_PROPS}>
-                Words
+                Words{pending?.pending_words ? ` (${pending.pending_words})` : ""}
               </Tabs.Trigger>
               <Tabs.Trigger value="prompts" {...APP_SHELL_TAB_TRIGGER_PROPS}>
-                Prompts
+                Prompts{pending?.pending_prompts ? ` (${pending.pending_prompts})` : ""}
               </Tabs.Trigger>
             </Tabs.List>
             <Tabs.Content value="words" p="2">
-              <WordsAdmin />
+              <WordsAdmin onChanged={refreshPending} />
             </Tabs.Content>
             <Tabs.Content value="prompts" p="2">
-              <PromptsAdmin />
+              <PromptsAdmin onChanged={refreshPending} />
             </Tabs.Content>
           </Tabs.Root>
         </Box>

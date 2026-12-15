@@ -116,6 +116,13 @@ class BlinkTwiceWord(models.Model):
         db_index=True,
     )
     deleted_at = models.DateTimeField(null=True, blank=True)
+    proposed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="blinktwice_words_proposed",
+    )
 
     times_dealt = models.PositiveIntegerField(default=0)
     times_submitted = models.PositiveIntegerField(default=0)
@@ -155,6 +162,13 @@ class BlinkTwicePrompt(models.Model):
         db_index=True,
     )
     deleted_at = models.DateTimeField(null=True, blank=True)
+    proposed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="blinktwice_prompts_proposed",
+    )
 
     times_used = models.PositiveIntegerField(default=0)
     times_skipped = models.PositiveIntegerField(default=0)

@@ -9,6 +9,8 @@ export type UpcomingBirthday = {
 export type StaffPendingSummary = {
   pending_members: number;
   pending_whatif_questions: number;
+  /** Pending Blink Twice word + prompt proposals. */
+  pending_blinktwice?: number;
   contact_messages_count: number;
   latest_contact_message_id: number | null;
   pending_zodiac_charts?: number;

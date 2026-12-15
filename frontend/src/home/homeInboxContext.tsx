@@ -146,6 +146,17 @@ function deriveHomeInbox(
             : `${s.pending_whatif_questions} WhatIf questions are awaiting review.`,
       });
     }
+    const pendingBlinkTwice = s.pending_blinktwice ?? 0;
+    if (pendingBlinkTwice > 0) {
+      prompts.push({
+        id: "staff-pending-blinktwice",
+        to: "/blinktwice/admin",
+        text:
+          pendingBlinkTwice === 1
+            ? "1 Blink Twice proposal is awaiting review."
+            : `${pendingBlinkTwice} Blink Twice proposals are awaiting review.`,
+      });
+    }
     const pendingZodiac = s.pending_zodiac_charts ?? 0;
     if (pendingZodiac > 0) {
       prompts.push({

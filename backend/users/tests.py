@@ -909,6 +909,7 @@ class StaffApiTests(TestCase):
         body = response.json()
         self.assertEqual(body["pending_members"], 2)
         self.assertEqual(body["pending_whatif_questions"], 1)
+        self.assertEqual(body["pending_blinktwice"], 0)
         self.assertEqual(body["contact_messages_count"], 0)
         self.assertIsNone(body["latest_contact_message_id"])
         self.assertEqual(body["pending_zodiac_charts"], 0)

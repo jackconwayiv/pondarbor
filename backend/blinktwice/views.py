@@ -16,6 +16,13 @@ from rest_framework.response import Response
 from users.permissions import IsApprovedUser
 
 from blinktwice import constants
+from blinktwice.actions import (
+    BlinkTwiceActionError,
+    approve_proposed_prompt,
+    approve_proposed_word,
+    reject_proposed_prompt,
+    reject_proposed_word,
+)
 from blinktwice.deal import CATEGORY_ORDER_SET, has_drawable_prompt, player_state
 from blinktwice.endgame import bump_user_stats, full_lifetime_stats_for_user, lifetime_stats_for_user
 from blinktwice.gameplay import (
@@ -43,8 +50,10 @@ from blinktwice.realtime import notify_blinktwice_session
 from blinktwice.serializers import (
     BlinkTwicePlayerSerializer,
     BlinkTwicePromptAdminSerializer,
+    BlinkTwicePromptProposeSerializer,
     BlinkTwiceSessionPublicSerializer,
     BlinkTwiceWordAdminSerializer,
+    BlinkTwiceWordProposeSerializer,
     CreateSessionSerializer,
     JoinSessionSerializer,
     SessionActionSerializer,
@@ -635,7 +644,118 @@ def _filtered_content_qs(model, request, *, text_field: str = "text"):
     query = str(request.GET.get("q", "")).strip()
     if query:
         qs = qs.filter(**{f"{text_field}__icontains": query})
-    return qs
+    return qs.select_related("proposed_by__profile").annotate(
+        _pend=Case(
+            When(review_status=ReviewStatus.PENDING, then=0),
+            default=1,
+            output_field=IntegerField(),
+        )
+    )
+
+
+def _patch_reviewable(request, row, serializer_cls, *, approve, reject) -> Response:
+    """Pending→approved/rejected goes through actions.py so Slack DMs and Tipster stay in sync."""
+    data = request.data
+    target = data.get("review_status")
+    prev_status = row.review_status
+    resolving = prev_status == ReviewStatus.PENDING and target in (
+        ReviewStatus.APPROVED,
+        ReviewStatus.REJECTED,
+    )
+    edits = (
+        {k: v for k, v in data.items() if k not in ("review_status", "is_active")} if resolving else data
+    )
+    with transaction.atomic():
+        if edits or not resolving:
+            serializer = serializer_cls(row, data=edits, partial=True)
+            serializer.is_valid(raise_exception=True)
+            row = serializer.save()
+        if resolving:
+            fn = approve if target == ReviewStatus.APPROVED else reject
+            try:
+                row = fn(request.user, row.id)
+            except BlinkTwiceActionError as exc:
+                transaction.set_rollback(True)
+                return _bad(exc.message, exc.status_code)
+        elif (
+            row.review_status == ReviewStatus.APPROVED
+            and prev_status != ReviewStatus.APPROVED
+            and row.proposed_by_id is not None
+        ):
+            from achievements.services import evaluate_blinktwice_tipster_for_user
+
+            evaluate_blinktwice_tipster_for_user(int(row.proposed_by_id))
+    return Response(serializer_cls(row).data)
+
+
+def _require_blinktwice_completion(request) -> Response | None:
+    from users.models import Profile
+
+    profile = Profile.objects.filter(user_id=request.user.id).first()
+    if profile is None or not profile.blinktwice_completed_session:
+        return _bad(
+            "You must complete at least one Blink Twice game before proposing words or prompts.",
+            status.HTTP_403_FORBIDDEN,
+        )
+    return None
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated, IsApprovedUser])
+def propose_word(request):
+    gate = _require_blinktwice_completion(request)
+    if gate is not None:
+        return gate
+    serializer = BlinkTwiceWordProposeSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    try:
+        with transaction.atomic():
+            word = BlinkTwiceWord.objects.create(
+                **serializer.validated_data,
+                review_status=ReviewStatus.PENDING,
+                is_active=False,
+                proposed_by=request.user,
+            )
+    except IntegrityError:
+        return _bad("That word already exists.")
+    from slack_integration.staff_notify import notify_staff_blinktwice_word_proposed
+    from users.staff_slack_hooks import schedule_staff_slack_notify
+
+    schedule_staff_slack_notify(notify_staff_blinktwice_word_proposed, word=word)
+    return Response(BlinkTwiceWordAdminSerializer(word).data, status=201)
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated, IsApprovedUser])
+def propose_prompt(request):
+    gate = _require_blinktwice_completion(request)
+    if gate is not None:
+        return gate
+    serializer = BlinkTwicePromptProposeSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    prompt = BlinkTwicePrompt.objects.create(
+        **serializer.validated_data,
+        review_status=ReviewStatus.PENDING,
+        is_active=False,
+        proposed_by=request.user,
+    )
+    from slack_integration.staff_notify import notify_staff_blinktwice_prompt_proposed
+    from users.staff_slack_hooks import schedule_staff_slack_notify
+
+    schedule_staff_slack_notify(notify_staff_blinktwice_prompt_proposed, prompt=prompt)
+    return Response(BlinkTwicePromptAdminSerializer(prompt).data, status=201)
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def admin_pending_count(request):
+    staff_err = _require_staff(request)
+    if staff_err is not None:
+        return staff_err
+    pending = {"review_status": ReviewStatus.PENDING, "deleted_at__isnull": True}
+    words = BlinkTwiceWord.objects.filter(**pending).count()
+    prompts = BlinkTwicePrompt.objects.filter(**pending).count()
+    return Response({"pending_words": words, "pending_prompts": prompts, "pending_count": words + prompts})
 
 
 @api_view(["GET", "POST"])
@@ -654,12 +774,12 @@ def admin_words(request):
             default=len(constants.CATEGORY_ORDER),
             output_field=IntegerField(),
         )
-        qs = qs.annotate(_cat_order=order).order_by("_cat_order", "text", "id")
+        qs = qs.annotate(_cat_order=order).order_by("_pend", "_cat_order", "text", "id")
         return Response(BlinkTwiceWordAdminSerializer(qs, many=True).data)
 
     serializer = BlinkTwiceWordAdminSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
-    word = serializer.save(review_status=ReviewStatus.APPROVED, deleted_at=None)
+    word = serializer.save(review_status=ReviewStatus.APPROVED, proposed_by=None, deleted_at=None)
     return Response(BlinkTwiceWordAdminSerializer(word).data, status=201)
 
 
@@ -674,9 +794,13 @@ def admin_word_detail(request, word_id: int):
         word.deleted_at = timezone.now()
         word.save(update_fields=["deleted_at", "updated_at"])
         return Response(status=204)
-    serializer = BlinkTwiceWordAdminSerializer(word, data=request.data, partial=True)
-    serializer.is_valid(raise_exception=True)
-    return Response(BlinkTwiceWordAdminSerializer(serializer.save()).data)
+    return _patch_reviewable(
+        request,
+        word,
+        BlinkTwiceWordAdminSerializer,
+        approve=lambda user, pk: approve_proposed_word(staff_user=user, word_id=pk),
+        reject=lambda user, pk: reject_proposed_word(staff_user=user, word_id=pk),
+    )
 
 
 @api_view(["POST"])
@@ -741,11 +865,11 @@ def admin_prompts(request):
     if staff_err is not None:
         return staff_err
     if request.method == "GET":
-        qs = _filtered_content_qs(BlinkTwicePrompt, request).order_by("-updated_at", "-id")
+        qs = _filtered_content_qs(BlinkTwicePrompt, request).order_by("_pend", "-updated_at", "-id")
         return Response(BlinkTwicePromptAdminSerializer(qs, many=True).data)
     serializer = BlinkTwicePromptAdminSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
-    prompt = serializer.save(review_status=ReviewStatus.APPROVED, deleted_at=None)
+    prompt = serializer.save(review_status=ReviewStatus.APPROVED, proposed_by=None, deleted_at=None)
     return Response(BlinkTwicePromptAdminSerializer(prompt).data, status=201)
 
 
@@ -760,9 +884,13 @@ def admin_prompt_detail(request, prompt_id: int):
         prompt.deleted_at = timezone.now()
         prompt.save(update_fields=["deleted_at", "updated_at"])
         return Response(status=204)
-    serializer = BlinkTwicePromptAdminSerializer(prompt, data=request.data, partial=True)
-    serializer.is_valid(raise_exception=True)
-    return Response(BlinkTwicePromptAdminSerializer(serializer.save()).data)
+    return _patch_reviewable(
+        request,
+        prompt,
+        BlinkTwicePromptAdminSerializer,
+        approve=lambda user, pk: approve_proposed_prompt(staff_user=user, prompt_id=pk),
+        reject=lambda user, pk: reject_proposed_prompt(staff_user=user, prompt_id=pk),
+    )
 
 
 @api_view(["POST"])

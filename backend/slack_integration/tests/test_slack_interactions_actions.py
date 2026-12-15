@@ -8,6 +8,7 @@ from django.contrib.auth import get_user_model
 from django.test import Client, TestCase
 from django.test.utils import override_settings
 
+from blinktwice.models import BlinkTwicePrompt, BlinkTwiceWord, ReviewStatus
 from contact.models import ContactMessage
 from friends.models import FriendRequest
 from slack_integration.models import SlackIdentity
@@ -160,6 +161,41 @@ class SlackStaffInteractionTests(TestCase):
         self.assertEqual(q.review_status, WhatIfQuestion.ReviewStatus.APPROVED)
         self.assertTrue(q.is_active)
         mock_confirm.assert_called_once()
+
+    def _click(self, action_id: str, value: int):
+        payload = {
+            "type": "block_actions",
+            "team": {"id": "T_test"},
+            "user": {"id": "U_staff"},
+            "actions": [{"action_id": action_id, "value": str(value)}],
+        }
+        return _post_interaction(client=self.client, payload=payload, secret="test_secret")
+
+    @mock.patch("slack_integration.interactions.notify_slack_action_confirmation")
+    def test_staff_blinktwice_word_approve_and_prompt_reject(self, mock_confirm):
+        word = BlinkTwiceWord.objects.create(
+            text="kumquat", category="noun", review_status=ReviewStatus.PENDING, is_active=False
+        )
+        prompt = BlinkTwicePrompt.objects.create(
+            text="Explain taxes to a cat", review_status=ReviewStatus.PENDING, is_active=False
+        )
+        self.assertEqual(self._click("staff_blinktwice_word_approve", word.id).status_code, 200)
+        self.assertEqual(self._click("staff_blinktwice_prompt_reject", prompt.id).status_code, 200)
+        word.refresh_from_db()
+        prompt.refresh_from_db()
+        self.assertEqual(word.review_status, ReviewStatus.APPROVED)
+        self.assertTrue(word.is_active)
+        self.assertEqual(prompt.review_status, ReviewStatus.REJECTED)
+        self.assertFalse(prompt.is_active)
+        self.assertEqual(mock_confirm.call_count, 2)
+
+    @mock.patch("slack_integration.interactions.notify_slack_action_confirmation")
+    def test_staff_blinktwice_already_reviewed_reports_error(self, mock_confirm):
+        word = BlinkTwiceWord.objects.create(text="kumquat", category="noun")
+        self.assertEqual(self._click("staff_blinktwice_word_reject", word.id).status_code, 200)
+        word.refresh_from_db()
+        self.assertEqual(word.review_status, ReviewStatus.APPROVED)
+        self.assertIn("no longer pending", mock_confirm.call_args.kwargs["text"])
 
     @mock.patch("slack_integration.interactions.notify_slack_action_confirmation")
     def test_staff_contact_ack(self, mock_confirm):

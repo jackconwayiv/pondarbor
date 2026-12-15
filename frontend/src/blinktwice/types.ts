@@ -90,12 +90,20 @@ export type BlinkTwiceLifetimeSnapshot = {
   is_personal_best_this_session: boolean;
 };
 
+/** Public credit for a community-proposed prompt. */
+export type BlinkTwicePromptCredit = {
+  display_name: string;
+  avatar_url: string;
+};
+
 export type BlinkTwiceGameState = {
   round: number;
   round_count: number;
   tiles_per_round: number;
   prompt_id: number | null;
   prompt_text: string | null;
+  /** Set when the current prompt was proposed by a member; null for staff-seeded prompts. */
+  proposed_by?: BlinkTwicePromptCredit | null;
   skip_votes: number[];
   skip_vote_count: number;
   skip_votes_needed: number;
@@ -194,12 +202,25 @@ export type BlinkTwiceFullLifetimeStats = {
 
 export type BlinkTwiceReviewStatus = "approved" | "pending" | "rejected";
 
+export type BlinkTwiceProposer = {
+  id: number;
+  email: string;
+  display_name: string;
+};
+
+export type BlinkTwicePendingCount = {
+  pending_words: number;
+  pending_prompts: number;
+  pending_count: number;
+};
+
 export type BlinkTwiceWordAdmin = {
   id: number;
   text: string;
   category: BlinkTwiceCategory;
   is_active: boolean;
   review_status: BlinkTwiceReviewStatus;
+  proposed_by: BlinkTwiceProposer | null;
   deleted_at: string | null;
   times_dealt: number;
   times_submitted: number;
@@ -215,6 +236,7 @@ export type BlinkTwicePromptAdmin = {
   text: string;
   is_active: boolean;
   review_status: BlinkTwiceReviewStatus;
+  proposed_by: BlinkTwiceProposer | null;
   deleted_at: string | null;
   times_used: number;
   times_skipped: number;

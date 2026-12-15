@@ -1,4 +1,4 @@
-import { Badge, Box, Flex, Heading, HStack, Input, Stack, Tabs, Text } from "@chakra-ui/react";
+import { Badge, Box, Collapsible, Flex, Heading, HStack, Input, Stack, Tabs, Text } from "@chakra-ui/react";
 import { useEffect, useMemo, useState } from "react";
 import { Link as RouterLink, useNavigate, useSearchParams } from "react-router";
 
@@ -11,7 +11,7 @@ import {
   PANEL_ENTRY_CARD_PROPS,
   PANEL_FIELD_PROPS,
 } from "../theme/typography";
-import { fullBleedStackProps } from "../responsive";
+import { fullBleedStackProps, useIsMobile } from "../responsive";
 import {
   BlinkTwiceRoomNotFoundError,
   createBlinkTwiceSession,
@@ -26,6 +26,7 @@ import {
 } from "./api";
 import { BlinkTwiceError } from "./BlinkTwiceBits";
 import BlinkTwiceLifetimeStatsPanel from "./BlinkTwiceLifetimeStatsPanel";
+import BlinkTwiceProposePanel from "./BlinkTwiceProposePanel";
 import { sanitizeDisplayNameInput, sanitizeRoomCodeInput } from "./blinktwiceUi";
 import type {
   BlinkTwiceMySessionRow,
@@ -34,8 +35,8 @@ import type {
   BlinkTwiceStatus,
 } from "./types";
 
-type EntryTab = "join" | "host" | "continue" | "lifetime";
-const ENTRY_TABS: EntryTab[] = ["join", "host", "continue", "lifetime"];
+type EntryTab = "join" | "host" | "continue" | "lifetime" | "propose";
+const ENTRY_TABS: EntryTab[] = ["join", "host", "continue", "lifetime", "propose"];
 
 type ResumeTarget = {
   short_code: string;
@@ -68,8 +69,12 @@ export default function BlinkTwiceEntryPage() {
   const isStaff = !!sessionUser?.user?.is_staff;
   const canHost = isAuthenticated && !!sessionUser?.user?.is_approved;
   const showLifetime = isAuthenticated && !!sessionUser?.profile?.blinktwice_completed_session;
+  const canPropose = canHost && showLifetime;
+  const isMobile = useIsMobile();
+  const showProposeTab = canPropose && !isMobile;
 
   const [tab, setTab] = useState<EntryTab>("join");
+  const [proposeOpen, setProposeOpen] = useState(false);
   const [name, setName] = useState("");
   const [joinCode, setJoinCode] = useState("");
   const [busy, setBusy] = useState(false);
@@ -87,8 +92,19 @@ export default function BlinkTwiceEntryPage() {
     if (!raw || !ENTRY_TABS.includes(raw)) return;
     if (raw === "continue" && !canHost) return;
     if (raw === "lifetime" && !showLifetime) return;
+    if (raw === "propose") {
+      if (!canPropose) return;
+      if (isMobile) {
+        setProposeOpen(true);
+        return;
+      }
+    }
     setTab(raw);
-  }, [canHost, searchParams, showLifetime]);
+  }, [canHost, canPropose, isMobile, searchParams, showLifetime]);
+
+  useEffect(() => {
+    if (tab === "propose" && !showProposeTab) setTab("join");
+  }, [showProposeTab, tab]);
 
   useEffect(() => {
     const raw = sessionUser?.profile?.display_name ?? "";
@@ -387,6 +403,11 @@ export default function BlinkTwiceEntryPage() {
                   Lifetime
                 </Tabs.Trigger>
               ) : null}
+              {showProposeTab ? (
+                <Tabs.Trigger value="propose" {...APP_SHELL_TAB_TRIGGER_PROPS}>
+                  Propose
+                </Tabs.Trigger>
+              ) : null}
             </Tabs.List>
 
             <Tabs.Content value="join" p="2">
@@ -487,6 +508,41 @@ export default function BlinkTwiceEntryPage() {
               <Tabs.Content value="lifetime" p="2">
                 <BlinkTwiceLifetimeStatsPanel />
               </Tabs.Content>
+            ) : null}
+
+            {showProposeTab ? (
+              <Tabs.Content value="propose" p="2">
+                <BlinkTwiceProposePanel />
+              </Tabs.Content>
+            ) : null}
+
+            {canPropose && isMobile ? (
+              <Box px="2" pb="2">
+                <Box {...PANEL_ENTRY_CARD_PROPS}>
+                  <Collapsible.Root open={proposeOpen} onOpenChange={(d) => setProposeOpen(d.open)}>
+                    <Collapsible.Trigger asChild>
+                      <HStack as="button" w="full" gap="2" textAlign="left" cursor="pointer">
+                        <Text
+                          as="span"
+                          transform={proposeOpen ? "rotate(90deg)" : "rotate(0deg)"}
+                          transition="transform 0.15s ease"
+                          lineHeight="1"
+                        >
+                          ›
+                        </Text>
+                        <Text as="span" flex="1" fontWeight="semibold" fontSize={APP_TEXT_SIZES.body}>
+                          Propose a word or prompt
+                        </Text>
+                      </HStack>
+                    </Collapsible.Trigger>
+                    <Collapsible.Content>
+                      <Box pt="2">
+                        <BlinkTwiceProposePanel />
+                      </Box>
+                    </Collapsible.Content>
+                  </Collapsible.Root>
+                </Box>
+              </Box>
             ) : null}
           </Tabs.Root>
         </Box>

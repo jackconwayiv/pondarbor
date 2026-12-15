@@ -10,6 +10,13 @@ from django.http import HttpResponse, HttpResponseForbidden
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_POST
 
+from blinktwice.actions import (
+    BlinkTwiceActionError,
+    approve_proposed_prompt,
+    approve_proposed_word,
+    reject_proposed_prompt,
+    reject_proposed_word,
+)
 from closet.actions import (
     ClosetActionError,
     accept_custody,
@@ -244,6 +251,22 @@ def _run_action(*, user: User, action_id: str, value: str, payload: dict) -> Non
         reject_proposed_whatif(staff_user=user, question_id=int(value))
         notify_slack_action_confirmation(user=user, text="WhatIf question rejected.")
         return
+    if action_id == "staff_blinktwice_word_approve":
+        approve_proposed_word(staff_user=user, word_id=int(value))
+        notify_slack_action_confirmation(user=user, text="Blink Twice word approved ✓")
+        return
+    if action_id == "staff_blinktwice_word_reject":
+        reject_proposed_word(staff_user=user, word_id=int(value))
+        notify_slack_action_confirmation(user=user, text="Blink Twice word rejected.")
+        return
+    if action_id == "staff_blinktwice_prompt_approve":
+        approve_proposed_prompt(staff_user=user, prompt_id=int(value))
+        notify_slack_action_confirmation(user=user, text="Blink Twice prompt approved ✓")
+        return
+    if action_id == "staff_blinktwice_prompt_reject":
+        reject_proposed_prompt(staff_user=user, prompt_id=int(value))
+        notify_slack_action_confirmation(user=user, text="Blink Twice prompt rejected.")
+        return
     if action_id == "staff_contact_ack":
         acknowledge_contact_message(staff_user=user, message_id=int(value))
         notify_slack_action_confirmation(user=user, text="Contact message marked read ✓")
@@ -276,7 +299,14 @@ def _handle_block_actions(payload: dict) -> HttpResponse:
     try:
         _run_action(user=user, action_id=action_id, value=value, payload=payload)
         _dismiss_per_user_buttons(payload)
-    except (ClosetActionError, FriendActionError, StaffActionError, WhatIfActionError, ContactActionError) as exc:
+    except (
+        ClosetActionError,
+        FriendActionError,
+        StaffActionError,
+        WhatIfActionError,
+        BlinkTwiceActionError,
+        ContactActionError,
+    ) as exc:
         _confirm_action(user=user, text=exc.message, action_id=action_id)
     except Exception:
         logger.exception("Slack interaction failed action_id=%s", action_id)

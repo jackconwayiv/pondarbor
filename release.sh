@@ -48,4 +48,7 @@ fi
 # Required for admin (and Whitenoise manifest static) when using
 # CompressedManifestStaticFilesStorage in production.
 python3 manage.py collectstatic --noinput
-exec python3 manage.py migrate
+python3 manage.py migrate
+# Idempotent content banks (skips rows already present).
+python3 manage.py seed_onesenough_content
+exec true

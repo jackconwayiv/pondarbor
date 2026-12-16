@@ -42,8 +42,10 @@ export default function OnesEnoughAdminPage() {
   const isStaff = !!sessionUser?.user?.is_staff;
 
   const [tab, setTab] = useState<AdminTab>("words");
-  const [filter, setFilter] = useState<OnesEnoughListFilter>("all");
-  const [q, setQ] = useState("");
+  const [wordFilter, setWordFilter] = useState<OnesEnoughListFilter>("all");
+  const [marqueeFilter, setMarqueeFilter] = useState<OnesEnoughListFilter>("all");
+  const [wordQ, setWordQ] = useState("");
+  const [marqueeQ, setMarqueeQ] = useState("");
   const [words, setWords] = useState<OnesEnoughSecretWordAdmin[]>([]);
   const [marquees, setMarquees] = useState<OnesEnoughMarqueeAdmin[]>([]);
   const [axes, setAxes] = useState<OnesEnoughSuggestAxis[]>([]);
@@ -62,8 +64,8 @@ export default function OnesEnoughAdminPage() {
     try {
       const token = await getApiAccessToken();
       const [w, m, a, p] = await Promise.all([
-        listOnesEnoughSecretWords(token, { q, listFilter: filter }),
-        listOnesEnoughMarquees(token, { q, listFilter: filter }),
+        listOnesEnoughSecretWords(token, { q: wordQ, listFilter: wordFilter }),
+        listOnesEnoughMarquees(token, { q: marqueeQ, listFilter: marqueeFilter }),
         listOnesEnoughSuggestAxes(token),
         fetchOnesEnoughPendingCount(token),
       ]);
@@ -74,7 +76,7 @@ export default function OnesEnoughAdminPage() {
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load admin data.");
     }
-  }, [filter, getApiAccessToken, isStaff, q]);
+  }, [getApiAccessToken, isStaff, marqueeFilter, marqueeQ, wordFilter, wordQ]);
 
   useEffect(() => {
     void reload();
@@ -106,22 +108,27 @@ export default function OnesEnoughAdminPage() {
     }
   }
 
-  const filterSelect = (
-    <PondNativeSelect
-      rootProps={{ size: "sm" }}
-      fieldProps={{
-        value: filter,
-        "aria-label": "List filter",
-        onChange: (e) => setFilter(e.target.value as OnesEnoughListFilter),
-      }}
-    >
-      {ONESENOUGH_LIST_FILTERS.map((f) => (
-        <option key={f} value={f}>
-          {ONESENOUGH_LIST_FILTER_LABELS[f]}
-        </option>
-      ))}
-    </PondNativeSelect>
-  );
+  function filterSelect(
+    value: OnesEnoughListFilter,
+    onChange: (next: OnesEnoughListFilter) => void,
+  ) {
+    return (
+      <PondNativeSelect
+        rootProps={{ size: "sm" }}
+        fieldProps={{
+          value,
+          "aria-label": "List filter",
+          onChange: (e) => onChange(e.target.value as OnesEnoughListFilter),
+        }}
+      >
+        {ONESENOUGH_LIST_FILTERS.map((f) => (
+          <option key={f} value={f}>
+            {ONESENOUGH_LIST_FILTER_LABELS[f]}
+          </option>
+        ))}
+      </PondNativeSelect>
+    );
+  }
 
   return (
     <Stack flex="1" minH="full" gap="0" {...fullBleedStackProps}>
@@ -162,12 +169,12 @@ export default function OnesEnoughAdminPage() {
                   <HStack gap="2" flexWrap="wrap">
                     <Input
                       {...PANEL_FIELD_PROPS}
-                      value={q}
+                      value={wordQ}
                       placeholder="Search"
-                      onChange={(e) => setQ(e.target.value)}
+                      onChange={(e) => setWordQ(e.target.value)}
                       maxW="16rem"
                     />
-                    {filterSelect}
+                    {filterSelect(wordFilter, setWordFilter)}
                     <PondButton size="sm" variant="outline" onClick={() => void reload()}>
                       Refresh
                     </PondButton>
@@ -270,12 +277,15 @@ export default function OnesEnoughAdminPage() {
                   <HStack gap="2" flexWrap="wrap">
                     <Input
                       {...PANEL_FIELD_PROPS}
-                      value={q}
+                      value={marqueeQ}
                       placeholder="Search"
-                      onChange={(e) => setQ(e.target.value)}
+                      onChange={(e) => setMarqueeQ(e.target.value)}
                       maxW="16rem"
                     />
-                    {filterSelect}
+                    {filterSelect(marqueeFilter, setMarqueeFilter)}
+                    <PondButton size="sm" variant="outline" onClick={() => void reload()}>
+                      Refresh
+                    </PondButton>
                   </HStack>
                   <HStack gap="2" align="flex-end">
                     <Input

@@ -345,6 +345,16 @@ export default function StaffPage() {
                     textDecoration="underline"
                     color="fg"
                   >
+                    <RouterLink to="/getranked/admin">
+                      Get Ranked! topic admin
+                    </RouterLink>
+                  </ChakraLink>
+                  <ChakraLink
+                    asChild
+                    fontSize="sm"
+                    textDecoration="underline"
+                    color="fg"
+                  >
                     <RouterLink to="/staff/zodiac">
                       Zodiackary chart import
                     </RouterLink>

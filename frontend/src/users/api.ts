@@ -13,6 +13,8 @@ export type StaffPendingSummary = {
   pending_blinktwice?: number;
   /** Pending One's Enough secret word proposals. */
   pending_onesenough?: number;
+  /** Pending Get Ranked! topic proposals. */
+  pending_getranked?: number;
   contact_messages_count: number;
   latest_contact_message_id: number | null;
   pending_zodiac_charts?: number;

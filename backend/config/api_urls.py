@@ -10,6 +10,7 @@ urlpatterns = [
     path("whatif/", include("whatif.urls")),
     path("blinktwice/", include("blinktwice.urls")),
     path("onesenough/", include("onesenough.urls")),
+    path("getranked/", include("getranked.urls")),
     path("clicker/", include("clicker.urls")),
     path("clicker2/", include("clicker.clicker2_urls")),
     path("achievements/", include("achievements.urls")),

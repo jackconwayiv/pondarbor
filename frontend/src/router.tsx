@@ -94,6 +94,10 @@ const OnesEnoughEntryPage = lazy(() => import("./onesenough/OnesEnoughEntryPage"
 const OnesEnoughLobbyPage = lazy(() => import("./onesenough/OnesEnoughLobbyPage"));
 const OnesEnoughPlayPage = lazy(() => import("./onesenough/OnesEnoughPlayPage"));
 const OnesEnoughAdminPage = lazy(() => import("./onesenough/OnesEnoughAdminPage"));
+const GetRankedEntryPage = lazy(() => import("./getranked/GetRankedEntryPage"));
+const GetRankedLobbyPage = lazy(() => import("./getranked/GetRankedLobbyPage"));
+const GetRankedPlayPage = lazy(() => import("./getranked/GetRankedPlayPage"));
+const GetRankedAdminPage = lazy(() => import("./getranked/GetRankedAdminPage"));
 const QffLayout = lazy(() => import("./qff/QffLayout"));
 const QffLobbyPage = lazy(() => import("./qff/QffLobbyPage"));
 const QffPlayersHandbookPage = lazy(
@@ -710,6 +714,15 @@ export const router = createAppRouter([
           { path: "admin", element: lazyRouteElement(<OnesEnoughAdminPage />) },
           { path: "lobby/:code", element: lazyRouteElement(<OnesEnoughLobbyPage />) },
           { path: "play/:code", element: lazyRouteElement(<OnesEnoughPlayPage />) },
+        ],
+      },
+      {
+        path: "getranked",
+        children: [
+          { index: true, element: lazyRouteElement(<GetRankedEntryPage />) },
+          { path: "admin", element: lazyRouteElement(<GetRankedAdminPage />) },
+          { path: "lobby/:code", element: lazyRouteElement(<GetRankedLobbyPage />) },
+          { path: "play/:code", element: lazyRouteElement(<GetRankedPlayPage />) },
         ],
       },
       {

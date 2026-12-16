@@ -16,6 +16,8 @@ export type Profile = {
   blinktwice_completed_session?: boolean;
   /** True after the user has finished at least one One's Enough game (server-set). */
   onesenough_completed_session?: boolean;
+  /** True after the user has finished at least one Get Ranked! game (server-set). */
+  getranked_completed_session?: boolean;
   /** Python weekday: Monday=0 … Sunday=6 */
   meal_week_starts_on: number;
   meal_crud_partner_id: number | null;

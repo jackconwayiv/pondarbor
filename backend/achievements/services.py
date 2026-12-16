@@ -22,6 +22,12 @@ Policy (aligned with planning doc):
   Evaluated when a proposal transitions to approved and in backfill.
 - **Blink Twice Tipster**: approved non-deleted words + prompts with `proposed_by_id`; unlock at >= 5.
   Evaluated when a proposal transitions to approved and in backfill.
+- **Get Ranked Got Ranked**: completed game (ended_reason "completed") that the user won: every logged-in
+  seat on a collaborative win, or the placement marked `is_winner` (unique #1 after tiebreakers, not a
+  seat-order dead heat) in competitive / head-to-head.
+- **Get Ranked Always Ranking**: logged-in seat in >= 5 completed Get Ranked games (any mode).
+- **Get Ranked Rank and File**: >= 1 approved non-deleted topic with `proposed_by_id`.
+  Evaluated when a proposal transitions to approved and in backfill.
 """
 
 from __future__ import annotations
@@ -46,6 +52,9 @@ SLUG_BLINKTWICE_TIPSTER = "blinktwice_tipster"
 SLUG_ONESENOUGH_WON_ONE = "onesenough_won_one"
 SLUG_ONESENOUGH_FIVES_ENOUGH = "onesenough_fives_enough"
 SLUG_ONESENOUGH_ONE_MORE = "onesenough_one_more"
+SLUG_GETRANKED_GOT_RANKED = "getranked_got_ranked"
+SLUG_GETRANKED_ALWAYS_RANKING = "getranked_always_ranking"
+SLUG_GETRANKED_RANK_AND_FILE = "getranked_rank_and_file"
 SLUG_PONDCLICKER_TIER_1 = "pondclicker_tier_1_pond"
 SLUG_PONDCLICKER_TIER_2 = "pondclicker_tier_2_pond"
 SLUG_PONDCLICKER_TIER_3 = "pondclicker_tier_3_pond"
@@ -192,6 +201,8 @@ BLINKTWICE_PRIME_SUSPECT_MIN_PLAYERS = 3
 BLINKTWICE_TIPSTER_MIN_APPROVED = 5
 ONESENOUGH_FIVES_ENOUGH_MIN_GAMES = 5
 ONESENOUGH_ONE_MORE_MIN_APPROVED = 1
+GETRANKED_ALWAYS_RANKING_MIN_GAMES = 5
+GETRANKED_RANK_AND_FILE_MIN_APPROVED = 1
 SHARING_IS_CARING_MIN_ITEMS = 5
 TASTY_PLANS_MIN_FILLED_SLOTS = 14
 SMORGASBORD_MIN_MEALS = 20
@@ -983,6 +994,70 @@ def evaluate_onesenough_one_more_for_user(user_id: int) -> None:
         _try_unlock(user_id, SLUG_ONESENOUGH_ONE_MORE)
 
 
+def _count_completed_getranked_sessions_for_user(user_id: int) -> int:
+    from getranked.models import GetRankedSession
+
+    return (
+        GetRankedSession.objects.filter(
+            status=GetRankedSession.Status.ENDED,
+            ended_reason="completed",
+            players__user_id=user_id,
+        )
+        .distinct()
+        .count()
+    )
+
+
+def evaluate_getranked_always_ranking_for_user(user_id: int) -> None:
+    if _count_completed_getranked_sessions_for_user(user_id) >= GETRANKED_ALWAYS_RANKING_MIN_GAMES:
+        _try_unlock(user_id, SLUG_GETRANKED_ALWAYS_RANKING)
+
+
+def evaluate_after_getranked_session_ended(session_id: int) -> None:
+    """
+    Call whenever a Get Ranked session completes (all rounds played).
+    Always Ranking: re-check every linked participant. Got Ranked: each linked winning placement.
+    """
+    from getranked.models import GetRankedPlayer, GetRankedSession, GetRankedSessionPlacement
+
+    session = GetRankedSession.objects.filter(pk=session_id).first()
+    if (
+        session is None
+        or session.status != GetRankedSession.Status.ENDED
+        or session.ended_reason != "completed"
+    ):
+        return
+
+    player_user_ids = list(
+        GetRankedPlayer.objects.filter(session_id=session_id, user_id__isnull=False)
+        .values_list("user_id", flat=True)
+        .distinct()
+    )
+    for uid in player_user_ids:
+        evaluate_getranked_always_ranking_for_user(uid)
+
+    winner_user_ids = (
+        GetRankedSessionPlacement.objects.filter(
+            session_id=session_id, is_winner=True, user_id__isnull=False
+        )
+        .values_list("user_id", flat=True)
+        .distinct()
+    )
+    for uid in winner_user_ids:
+        _try_unlock(uid, SLUG_GETRANKED_GOT_RANKED, context={"session_id": session_id})
+
+
+def evaluate_getranked_rank_and_file_for_user(user_id: int) -> None:
+    """Unlock when at least one of the user's proposed topics was approved (non-deleted)."""
+    from getranked.models import GetRankedTopic, ReviewStatus
+
+    n = GetRankedTopic.objects.filter(
+        proposed_by_id=user_id, review_status=ReviewStatus.APPROVED, deleted_at__isnull=True
+    ).count()
+    if n >= GETRANKED_RANK_AND_FILE_MIN_APPROVED:
+        _try_unlock(user_id, SLUG_GETRANKED_RANK_AND_FILE)
+
+
 def achievement_rows_for_user(
     user,
     *,
@@ -1080,6 +1155,20 @@ def backfill_all_achievements() -> None:
         )
     ):
         evaluate_onesenough_one_more_for_user(uid)
+
+    from getranked.models import GetRankedSession, GetRankedTopic
+
+    for session_id in GetRankedSession.objects.filter(
+        status=GetRankedSession.Status.ENDED, ended_reason="completed"
+    ).values_list("pk", flat=True):
+        evaluate_after_getranked_session_ended(session_id)
+
+    for uid in set(
+        GetRankedTopic.objects.exclude(proposed_by_id__isnull=True).values_list(
+            "proposed_by_id", flat=True
+        )
+    ):
+        evaluate_getranked_rank_and_file_for_user(uid)
 
     for inst in MealPlanInstance.objects.iterator():
         if _filled_meal_instance_slot_count(inst.pk) >= TASTY_PLANS_MIN_FILLED_SLOTS:

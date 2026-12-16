@@ -499,6 +499,9 @@ export default function AppLayout() {
   const isBlinkTwiceTableRoute =
     location.pathname.startsWith("/blinktwice/play/") ||
     location.pathname.startsWith("/blinktwice/lobby/");
+  const isGetRankedTableRoute =
+    location.pathname.startsWith("/getranked/play/") ||
+    location.pathname.startsWith("/getranked/lobby/");
   const isScorenadoGameRoute = /^\/scorenado\/game\/[^/]+$/.test(
     location.pathname,
   );
@@ -997,6 +1000,7 @@ export default function AppLayout() {
               isPondsteadRoute ||
               isEstatesPlayRoute ||
               isBlinkTwiceTableRoute ||
+              isGetRankedTableRoute ||
               isClickerPlayRoute ||
               isScorenadoGameRoute ||
               hideSquallsBreadcrumbs
@@ -1023,6 +1027,7 @@ export default function AppLayout() {
           isPondsteadRoute ||
           isEstatesPlayRoute ||
           isBlinkTwiceTableRoute ||
+          isGetRankedTableRoute ||
           isScorenadoGameRoute ||
           hideSquallsBreadcrumbs
             ? { p: 0 }
@@ -1045,6 +1050,7 @@ export default function AppLayout() {
             isEstatesPlayRoute ||
             isWhatIfPlayOrHandRoute ||
             isBlinkTwiceTableRoute ||
+            isGetRankedTableRoute ||
             hideSquallsBreadcrumbs
           ) ? (
             <Box {...APP_SHELL_CONTENT_MAX_PROPS} px={{ base: "2", md: "2" }}>

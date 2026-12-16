@@ -168,6 +168,17 @@ function deriveHomeInbox(
             : `${pendingOnesEnough} One's Enough proposals are awaiting review.`,
       });
     }
+    const pendingGetRanked = s.pending_getranked ?? 0;
+    if (pendingGetRanked > 0) {
+      prompts.push({
+        id: "staff-pending-getranked",
+        to: "/getranked/admin",
+        text:
+          pendingGetRanked === 1
+            ? "1 Get Ranked! topic proposal is awaiting review."
+            : `${pendingGetRanked} Get Ranked! topic proposals are awaiting review.`,
+      });
+    }
     const pendingZodiac = s.pending_zodiac_charts ?? 0;
     if (pendingZodiac > 0) {
       prompts.push({

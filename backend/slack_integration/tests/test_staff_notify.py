@@ -223,6 +223,31 @@ class StaffSlackNotifyTests(TestCase):
         self.assertIn("/onesenough/admin", blocks_str)
 
     @mock.patch("slack_integration.staff_notify.notify_pondarbor_user_dm")
+    def test_getranked_propose_notifies_staff(self, mock_dm):
+        mock_dm.return_value = {"ok": True}
+        member = User.objects.create_user(email="gr@example.com", password="secret12345")
+        member.account_status = User.AccountStatus.APPROVED
+        member.save(update_fields=["account_status"])
+        profile = Profile.objects.get(user=member)
+        profile.getranked_completed_session = True
+        profile.save(update_fields=["getranked_completed_session"])
+        self.client.force_login(member)
+        with self.captureOnCommitCallbacks(execute=True):
+            resp = self.client.post(
+                "/api/v1/getranked/topics/propose/",
+                {"text": "Pickleball"},
+                content_type="application/json",
+            )
+        self.assertEqual(resp.status_code, 201, resp.content)
+        kwargs = mock_dm.call_args.kwargs
+        self.assertIn("gr@example.com", kwargs["text"])
+        self.assertIn("Pickleball", kwargs["text"])
+        blocks_str = str(kwargs["blocks"])
+        self.assertIn("staff_getranked_topic_approve", blocks_str)
+        self.assertIn("staff_getranked_topic_reject", blocks_str)
+        self.assertIn("/getranked/admin", blocks_str)
+
+    @mock.patch("slack_integration.staff_notify.notify_pondarbor_user_dm")
     def test_blinktwice_propose_notifies_staff(self, mock_dm):
         mock_dm.return_value = {"ok": True}
         member = User.objects.create_user(email="bt@example.com", password="secret12345")

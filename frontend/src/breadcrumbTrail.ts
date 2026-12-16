@@ -129,6 +129,20 @@ export function getBreadcrumbItems(
     return [HOME, { label: "One's Enough" }];
   }
 
+  if (p === "/getranked" || p.startsWith("/getranked/")) {
+    if (p.startsWith("/getranked/play/")) {
+      return null;
+    }
+    const getRanked = { label: "Get Ranked!", to: "/getranked" };
+    if (p === "/getranked/admin") {
+      return [HOME, getRanked, { label: "Admin" }];
+    }
+    if (p.startsWith("/getranked/lobby/")) {
+      return [HOME, getRanked, { label: "Lobby" }];
+    }
+    return [HOME, { label: "Get Ranked!" }];
+  }
+
   if (p.startsWith("/meal")) {
     return [HOME, { label: "Meal Maestro" }];
   }

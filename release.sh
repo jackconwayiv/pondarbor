@@ -50,5 +50,7 @@ fi
 python3 manage.py collectstatic --noinput
 python3 manage.py migrate
 # Idempotent content banks (skips rows already present).
+python3 manage.py seed_blinktwice_content
 python3 manage.py seed_onesenough_content
+python3 manage.py seed_getranked_content
 exec true

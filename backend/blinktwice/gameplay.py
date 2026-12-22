@@ -146,6 +146,8 @@ def begin_round(session: BlinkTwiceSession, state: dict, players: list[BlinkTwic
     state["prompt_proposed_by"] = prompt_proposer_credit(prompt.proposed_by_id)
     state["skip_votes"] = []
     state["reading_player_id"] = None
+    state["exhibition_reveal"] = False
+    state["exhibition_continued"] = []
     for p in players:
         ps = player_state(state, p.id)
         ps["submitted"] = False
@@ -407,9 +409,18 @@ def _advance_once(
         if nxt is None:
             state["reading_player_id"] = None
             if session.is_exhibition:
-                advance_exhibition_after_reading(session, state, players)
-            else:
-                session.status = Status.RANKING
+                if not state.get("exhibition_reveal"):
+                    state["exhibition_reveal"] = True
+                    state["exhibition_continued"] = []
+                    return True
+                continued = {int(v) for v in state.get("exhibition_continued") or []}
+                if all(p.id in continued for p in active):
+                    state["exhibition_reveal"] = False
+                    state["exhibition_continued"] = []
+                    advance_exhibition_after_reading(session, state, players)
+                    return True
+                return False
+            session.status = Status.RANKING
             return True
         if state.get("reading_player_id") != nxt:
             state["reading_player_id"] = nxt
@@ -480,7 +491,10 @@ def public_state(session: BlinkTwiceSession, players: list[BlinkTwicePlayer]) ->
     status = session.status
     active = active_players(players, status)
     active_ids = {p.id for p in active}
-    reveal_all = status == Status.RANKING
+    exhibition_reveal = bool(
+        session.is_exhibition and status == Status.READING and state.get("exhibition_reveal")
+    )
+    reveal_all = status == Status.RANKING or exhibition_reveal
     players_out: dict[str, dict] = {}
     for p in players:
         ps = (state.get("players") or {}).get(str(p.id)) or {}
@@ -509,6 +523,10 @@ def public_state(session: BlinkTwiceSession, players: list[BlinkTwicePlayer]) ->
         "reading_player_id": state.get("reading_player_id"),
         "rank_places": 0 if session.is_exhibition else required_rank_places(len(active)),
         "is_exhibition": bool(session.is_exhibition),
+        "exhibition_reveal": exhibition_reveal,
+        "exhibition_continued": [int(v) for v in state.get("exhibition_continued") or []]
+        if exhibition_reveal
+        else [],
         "players": players_out,
         "last_round": state.get("last_round"),
         "final_scores": state.get("final_scores") or [],

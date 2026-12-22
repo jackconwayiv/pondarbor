@@ -71,7 +71,15 @@ HOST_TOKEN_HEADER = "X-Blinktwice-Host-Token"
 HOST_ACTIONS = frozenset(("update_settings", "start_game", "set_player_paused"))
 # Player actions that need a live (not effectively paused) seat.
 ACTIVE_SEAT_ACTIONS = frozenset(
-    ("move_tile", "vote_skip_prompt", "unvote_skip_prompt", "submit_note", "pass_reading", "submit_ranking")
+    (
+        "move_tile",
+        "vote_skip_prompt",
+        "unvote_skip_prompt",
+        "submit_note",
+        "pass_reading",
+        "continue_exhibition",
+        "submit_ranking",
+    )
 )
 # move_tile only rearranges private holdings, so other seats are not nudged over WebSocket.
 SILENT_ACTIONS = frozenset(("move_tile",))
@@ -525,10 +533,22 @@ def _act_submit_note(session, state, actor, **_):
 def _act_pass_reading(session, state, actor, **_):
     if session.status != Status.READING:
         return _bad("Nobody is reading right now.")
+    if state.get("exhibition_reveal"):
+        return _bad("Reading is finished. Continue when you have seen both notes.")
     rid = state.get("reading_player_id")
     if rid is None or int(rid) != actor.id:
         return _bad("It is not your turn to read.", 403)
     player_state(state, actor.id)["passed_reading"] = True
+    return None
+
+
+def _act_continue_exhibition(session, state, actor, **_):
+    if not session.is_exhibition or session.status != Status.READING or not state.get("exhibition_reveal"):
+        return _bad("There is nothing to continue right now.")
+    continued = [int(v) for v in state.get("exhibition_continued") or []]
+    if actor.id not in continued:
+        continued.append(actor.id)
+    state["exhibition_continued"] = continued
     return None
 
 
@@ -599,6 +619,7 @@ ACTION_HANDLERS = {
     "unvote_skip_prompt": _act_unvote_skip,
     "submit_note": _act_submit_note,
     "pass_reading": _act_pass_reading,
+    "continue_exhibition": _act_continue_exhibition,
     "submit_ranking": _act_submit_ranking,
     "set_player_paused": _act_set_player_paused,
     "leave_game": _act_leave_game,

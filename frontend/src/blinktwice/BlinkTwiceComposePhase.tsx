@@ -12,7 +12,7 @@ import {
   type DragStartEvent,
 } from "@dnd-kit/core";
 import { HStack, Stack, Text } from "@chakra-ui/react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import PondButton from "../PondButton";
 import { APP_TEXT_SIZES } from "../theme/typography";
@@ -24,7 +24,7 @@ import {
 } from "./blinktwiceUi";
 import { BOARD_DROP_ID, MagnetBoard, MagnetBoardView } from "./MagnetBoard";
 import { MagnetTile, type BlinkTwiceDragData } from "./MagnetTile";
-import { POOL_DROP_ID, PoolTray } from "./PoolTray";
+import { POOL_DROP_ID, PoolTray, reconcilePoolSlots, sortPoolTiles, type PoolSlot } from "./PoolTray";
 import { TRASH_DROP_ID, TrashZone } from "./TrashZone";
 import type {
   BlinkTwiceGameState,
@@ -71,6 +71,35 @@ export default function BlinkTwiceComposePhase({
 }: ComposePhaseProps) {
   const [activeTile, setActiveTile] = useState<BlinkTwiceTile | null>(null);
   const [selectedTileId, setSelectedTileId] = useState<number | null>(null);
+  const [poolSlots, setPoolSlots] = useState<PoolSlot[]>([]);
+  const poolRoundRef = useRef(game.round);
+  const heldTiles = useMemo(
+    () => [...you.pool, ...you.board, ...you.trash],
+    [you.pool, you.board, you.trash],
+  );
+
+  useEffect(() => {
+    if (poolRoundRef.current !== game.round) {
+      poolRoundRef.current = game.round;
+      setPoolSlots(sortPoolTiles(you.pool).map((tile) => ({ id: tile.id, tile, present: true })));
+      return;
+    }
+    setPoolSlots((previous) => {
+      const next = reconcilePoolSlots(previous, you.pool, heldTiles);
+      if (
+        next.length === previous.length &&
+        next.every(
+          (slot, i) =>
+            slot.id === previous[i].id &&
+            slot.present === previous[i].present &&
+            slot.tile.text === previous[i].tile.text,
+        )
+      ) {
+        return previous;
+      }
+      return next;
+    });
+  }, [you.pool, heldTiles, game.round]);
   const canEdit = you.can_edit_board && !you.paused;
   const canTrash = you.can_trash && !you.paused;
 
@@ -184,7 +213,12 @@ export default function BlinkTwiceComposePhase({
                 onTileTap={canTrash ? (id) => onMove(id, "pool") : undefined}
               />
             </Stack>
-            <PoolTray tiles={you.pool} disabled={!canTrash} onTileTap={canTrash ? handlePoolTap : undefined} />
+            <PoolTray
+              tiles={you.pool}
+              slots={poolSlots}
+              disabled={!canTrash}
+              onTileTap={canTrash ? handlePoolTap : undefined}
+            />
           </>
         ) : (
           <>
@@ -217,6 +251,7 @@ export default function BlinkTwiceComposePhase({
             ) : null}
             <PoolTray
               tiles={you.pool}
+              slots={poolSlots}
               disabled={!canEdit}
               onTileTap={canEdit ? handlePoolTap : undefined}
               emptyLabel="Every word is on your board!"
@@ -242,9 +277,9 @@ export default function BlinkTwiceComposePhase({
           px="2"
           py="2"
           borderWidth="1px"
-          borderColor="border"
-          borderRadius="lg"
-          bg="bg"
+          bg="#f7f0dc"
+          borderColor="#6b5d48"
+          borderRadius="2px"
         >
           <Text fontSize={APP_TEXT_SIZES.helper}>
             Skip this prompt? <b>{game.skip_vote_count}</b> / {game.skip_votes_needed} votes

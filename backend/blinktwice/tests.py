@@ -201,7 +201,7 @@ class CreateJoinStartTests(BlinkTwiceGameTestBase):
         session = self._session()
         self.assertEqual(session.current_round, 1)
         for pid in self._player_ids():
-            self.assertEqual(len(self._ps(pid)["pool"]), 28)
+            self.assertEqual(len(self._ps(pid)["pool"]), 30)
 
     def test_start_requires_three_players(self):
         self._create_room(guests=1)
@@ -219,7 +219,7 @@ class CreateJoinStartTests(BlinkTwiceGameTestBase):
         )
         self.assertEqual(res.status_code, 200)
         state = res.json()["state"]
-        self.assertEqual(len(state["you"]["pool"]), 28)
+        self.assertEqual(len(state["you"]["pool"]), 30)
         for other in state["players"].values():
             self.assertNotIn("pool", other)
             self.assertIsNone(other["board"])
@@ -233,7 +233,7 @@ class DealTests(BlinkTwiceGameTestBase):
         self._start()
         for pid in self._player_ids():
             counts = Counter(t["category"] for t in self._ps(pid)["pool"])
-            self.assertEqual(counts, Counter({c: 7 for c in CATEGORIES}))
+            self.assertEqual(counts, Counter({"glue": 8, "verb": 8, "noun": 7, "adjective": 7}))
 
     def test_glue_unique_per_player(self):
         self._create_room(guests=3)
@@ -319,7 +319,7 @@ class ComposeTests(BlinkTwiceGameTestBase):
         self.assertEqual(state["skip_votes"], [])
         self.assertEqual(BlinkTwicePrompt.objects.get(id=first_prompt_id).times_skipped, 1)
         self.assertEqual(self._ps(pids[3])["board"], [])
-        self.assertEqual(len(self._ps(pids[3])["pool"]), 28)
+        self.assertEqual(len(self._ps(pids[3])["pool"]), 30)
 
     def test_paused_player_excluded_from_submit_quorum(self):
         self._create_room(guests=3)
@@ -352,7 +352,7 @@ class RankingTests(BlinkTwiceGameTestBase):
         for pid in (a, b, c, d):
             ps = self._ps(pid)
             self.assertEqual(ps["board"], [])
-            self.assertEqual(len(ps["pool"]), 28)
+            self.assertEqual(len(ps["pool"]), 30)
 
     def test_adaptive_three_player_ranks_two_places(self):
         self._create_room(guests=2)
@@ -549,7 +549,13 @@ class ExhibitionTests(BlinkTwiceGameTestBase):
             self._place_and_submit(pid)
         self.assertEqual(self._session().status, BlinkTwiceSession.Status.READING)
         while self._session().status == BlinkTwiceSession.Status.READING:
-            reader = self._session().state["reading_player_id"]
+            state = self._session().state
+            if state.get("exhibition_reveal"):
+                for pid in self._player_ids():
+                    res = self._action({"type": "continue_exhibition"}, player_id=pid)
+                    self.assertEqual(res.status_code, 200, res.content)
+                break
+            reader = state["reading_player_id"]
             res = self._action({"type": "pass_reading"}, player_id=reader)
             self.assertEqual(res.status_code, 200, res.content)
 
@@ -596,6 +602,49 @@ class ExhibitionTests(BlinkTwiceGameTestBase):
             HTTP_X_BLINKTWICE_PLAYER_TOKEN=self.tokens[self.host_player_id],
         ).json()
         self.assertNotIn("your_lifetime", hand["state"])
+
+    def test_reveal_shows_both_notes_until_both_continue(self):
+        self._create_room(guests=1, round_count=2)
+        self._enable_exhibition()
+        self._start()
+        for pid in self._player_ids():
+            self._place_and_submit(pid)
+        while not self._session().state.get("exhibition_reveal"):
+            self.assertEqual(self._session().status, BlinkTwiceSession.Status.READING)
+            reader = self._session().state["reading_player_id"]
+            res = self._action({"type": "pass_reading"}, player_id=reader)
+            self.assertEqual(res.status_code, 200, res.content)
+
+        a, b = self._player_ids()
+        for pid in (a, b):
+            hand = self.client.get(
+                f"/api/v1/blinktwice/sessions/{self.code}/hand/",
+                HTTP_X_BLINKTWICE_PLAYER_TOKEN=self.tokens[pid],
+            ).json()
+            self.assertTrue(hand["state"]["exhibition_reveal"])
+            self.assertTrue(hand["state"]["players"][str(a)]["board"])
+            self.assertTrue(hand["state"]["players"][str(b)]["board"])
+
+        res = self._action({"type": "continue_exhibition"}, player_id=a)
+        self.assertEqual(res.status_code, 200, res.content)
+        self.assertEqual(self._session().status, BlinkTwiceSession.Status.READING)
+        self.assertTrue(self._session().state.get("exhibition_reveal"))
+        self.assertEqual(self._session().current_round, 1)
+
+        res = self._action({"type": "continue_exhibition"}, player_id=b)
+        self.assertEqual(res.status_code, 200, res.content)
+        self.assertEqual(self._session().status, BlinkTwiceSession.Status.COMPOSE)
+        self.assertEqual(self._session().current_round, 2)
+        self.assertFalse(self._session().state.get("exhibition_reveal"))
+
+    def test_default_tiles_per_round_is_30(self):
+        self._create_room(guests=2)
+        session = self._session()
+        self.assertEqual(session.tiles_per_round, 30)
+        self._start()
+        for pid in self._player_ids():
+            self.assertEqual(len(self._ps(pid)["pool"]), 30)
+        self.assertEqual(category_quotas(30), {"glue": 8, "verb": 8, "noun": 7, "adjective": 7})
 
     def test_third_player_cannot_join_exhibition(self):
         self._create_room(guests=1)

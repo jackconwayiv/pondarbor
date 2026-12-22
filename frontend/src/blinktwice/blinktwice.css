@@ -1,29 +1,232 @@
-/* Blink Twice: ransom-note magnets on a steel board. Everything scoped under .blinktwice-* */
+/* Blink Twice: ransom-note magnets on a detective case-file sheet. Everything scoped under .blinktwice-* */
+
+/* Special Elite, self-hosted from the @fontsource/special-elite files (Apache License 2.0). */
+@font-face {
+  font-family: "Special Elite";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url("./fonts/special-elite-latin-ext-400-normal.woff2") format("woff2"),
+    url("./fonts/special-elite-latin-ext-400-normal.woff") format("woff");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308,
+    U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113,
+    U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "Special Elite";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url("./fonts/special-elite-latin-400-normal.woff2") format("woff2"),
+    url("./fonts/special-elite-latin-400-normal.woff") format("woff");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304,
+    U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* --- Detective dossier theme (player-facing screens) --- */
+
+.blinktwice-noir {
+  --bt-paper: #efe6cf;
+  --bt-sheet: #f7f0dc;
+  --bt-manila: #e4d3a8;
+  --bt-ink: #2b241c;
+  --bt-ink-muted: #6a5c49;
+  --bt-rule: #6b5d48;
+  --bt-stamp: #8c2f2a;
+  --bt-type: "Special Elite", "Courier New", Courier, monospace;
+  font-family: var(--bt-type);
+  color: var(--bt-ink);
+  background:
+    radial-gradient(ellipse at top, rgba(255, 250, 235, 0.55), rgba(120, 96, 60, 0.08)),
+    #d8ccb0;
+}
+
+.blinktwice-noir,
+.blinktwice-noir :where(h1, h2, h3, h4, h5, h6, p, span, label, button, input, textarea, select, a, div, td, th) {
+  font-family: var(--bt-type);
+}
+
+.blinktwice-noir__sheet {
+  background-color: var(--bt-paper);
+  background-image:
+    linear-gradient(rgba(92, 80, 64, 0.045) 1px, transparent 1px),
+    repeating-linear-gradient(90deg, rgba(80, 60, 30, 0.025) 0 2px, transparent 2px 5px);
+  background-size: 100% 28px, 100% 100%;
+  color: var(--bt-ink);
+}
+
+.blinktwice-noir h1,
+.blinktwice-noir h2 {
+  letter-spacing: 0.04em;
+  color: var(--bt-ink);
+}
+
+/* Folder tab behind page titles. */
+.blinktwice-noir h1 {
+  display: inline-block;
+  width: fit-content;
+  padding: 0.15em 0.7em 0.2em;
+  background: var(--bt-manila);
+  border: 1px solid var(--bt-rule);
+  border-bottom: 3px double var(--bt-rule);
+  border-radius: 6px 6px 0 0;
+  box-shadow: 1px 1px 0 rgba(60, 45, 25, 0.18);
+}
+
+.blinktwice-noir .chakra-text,
+.blinktwice-noir p {
+  color: inherit;
+}
+
+.blinktwice-noir .blinktwice-card {
+  background-color: var(--bt-sheet);
+}
+
+/* Entry introduction panel uses the shared app card style, which is white. */
+.blinktwice-noir__sheet > div > div > div:first-child {
+  background: var(--bt-sheet);
+  border: 1px solid var(--bt-rule);
+  border-radius: 2px;
+  box-shadow: 0 1px 2px rgba(60, 45, 25, 0.18);
+}
+
+.blinktwice-noir [role="alert"] {
+  color: var(--bt-stamp);
+}
+
+.blinktwice-noir .blinktwice-prompt {
+  border-left: 5px solid var(--bt-stamp);
+}
+
+.blinktwice-noir [data-scope="checkbox"] [data-part="control"] {
+  border-color: var(--bt-rule);
+  border-radius: 2px;
+}
+
+.blinktwice-noir__sheet [data-scope="tabs"][data-part="list"] {
+  background: var(--bt-manila) !important;
+  border-bottom: 1px solid var(--bt-rule);
+}
+
+.blinktwice-noir__sheet [data-scope="tabs"][data-part="trigger"] {
+  font-family: var(--bt-type);
+  color: var(--bt-ink) !important;
+  background: #d9c69a !important;
+  border: 1px solid var(--bt-rule) !important;
+  border-bottom: none !important;
+  border-radius: 5px 5px 0 0 !important;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.blinktwice-noir__sheet [data-scope="tabs"][data-part="trigger"][data-selected] {
+  background: var(--bt-sheet) !important;
+  color: var(--bt-stamp) !important;
+  box-shadow: inset 0 3px 0 var(--bt-stamp);
+}
+
+.blinktwice-noir button:not(.blinktwice-rank-card),
+.blinktwice-noir a.chakra-button {
+  font-family: var(--bt-type) !important;
+  border-radius: 2px !important;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.blinktwice-noir button.chakra-button:not([data-disabled]):not(:disabled) {
+  border: 1px solid var(--bt-ink) !important;
+}
+
+.blinktwice-noir button.chakra-button {
+  background: var(--bt-ink) !important;
+  color: #f7f0dc !important;
+  box-shadow: 2px 2px 0 rgba(43, 36, 28, 0.25);
+}
+
+.blinktwice-noir button.chakra-button[data-variant="outline"],
+.blinktwice-noir button.chakra-button[class*="outline"] {
+  background: transparent !important;
+  color: var(--bt-ink) !important;
+  box-shadow: none;
+}
+
+.blinktwice-noir button.chakra-button:hover:not(:disabled) {
+  background: #4a3d2e !important;
+  color: #f7f0dc !important;
+}
+
+.blinktwice-noir button.chakra-button[data-variant="outline"]:hover:not(:disabled) {
+  background: #e4d3a8 !important;
+  color: var(--bt-ink) !important;
+  border-color: var(--bt-stamp) !important;
+}
+
+.blinktwice-noir button.chakra-button:disabled,
+.blinktwice-noir button.chakra-button[data-disabled] {
+  opacity: 0.45;
+}
+
+.blinktwice-noir input,
+.blinktwice-noir textarea,
+.blinktwice-noir select {
+  font-family: var(--bt-type) !important;
+  background: #fbf6e8 !important;
+  color: var(--bt-ink) !important;
+  border: 1px solid var(--bt-rule) !important;
+  border-radius: 2px !important;
+}
+
+.blinktwice-noir input:focus-visible,
+.blinktwice-noir textarea:focus-visible,
+.blinktwice-noir select:focus-visible {
+  border-color: var(--bt-stamp) !important;
+  box-shadow: 0 0 0 1px var(--bt-stamp) !important;
+}
+
+.blinktwice-noir .chakra-badge {
+  font-family: var(--bt-type);
+  background: transparent !important;
+  color: var(--bt-stamp) !important;
+  border: 2px solid var(--bt-stamp);
+  border-radius: 2px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  transform: rotate(-3deg);
+}
 
 .blinktwice-board {
   position: relative;
   width: 100%;
   aspect-ratio: 1 / 1;
   container-type: inline-size;
-  border-radius: 14px;
+  border-radius: 2px;
   overflow: hidden;
   background:
     repeating-linear-gradient(
-      100deg,
-      rgba(255, 255, 255, 0.05) 0 2px,
-      rgba(0, 0, 0, 0.025) 2px 4px
+      to bottom,
+      transparent 0,
+      transparent 27px,
+      rgba(70, 100, 140, 0.22) 27px,
+      rgba(70, 100, 140, 0.22) 28px
     ),
-    linear-gradient(160deg, #e9ecef 0%, #cfd4da 55%, #b9c0c8 100%);
+    linear-gradient(90deg, transparent 0, transparent 34px, rgba(140, 47, 42, 0.35) 34px, rgba(140, 47, 42, 0.35) 35px, transparent 35px),
+    linear-gradient(160deg, #f8f1dc 0%, #f1e6c8 60%, #e8dab6 100%);
   box-shadow:
-    inset 0 2px 6px rgba(0, 0, 0, 0.18),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.6),
-    0 1px 2px rgba(0, 0, 0, 0.12);
-  border: 1px solid #a8b0b9;
+    inset 0 0 18px rgba(90, 70, 40, 0.18),
+    0 1px 3px rgba(60, 45, 25, 0.25);
+  border: 1px solid #6b5d48;
   touch-action: none;
 }
 
+@media (max-width: 767px) {
+  .blinktwice-board {
+    aspect-ratio: 2 / 1;
+  }
+}
+
 .blinktwice-board--over {
-  outline: 3px dashed var(--chakra-colors-lilypad-solid, #4c9a5f);
+  outline: 3px dashed #8c2f2a;
   outline-offset: -6px;
 }
 
@@ -39,7 +242,8 @@
   justify-content: center;
   padding: 1rem;
   text-align: center;
-  color: rgba(0, 0, 0, 0.38);
+  color: rgba(43, 36, 28, 0.45);
+  font-family: "Special Elite", "Courier New", Courier, monospace;
   font-size: clamp(11px, 4cqw, 16px);
   font-style: italic;
   pointer-events: none;
@@ -90,45 +294,46 @@
 }
 
 .blinktwice-tile--selected {
-  outline: 2px solid #1e6fd9;
+  outline: 2px solid #8c2f2a;
   outline-offset: 2px;
 }
 
 .blinktwice-tile--v0 {
-  background: #fffdf6;
+  background: #f6efdc;
   font-family: Georgia, "Times New Roman", serif;
 }
 .blinktwice-tile--v1 {
-  background: #111;
-  color: #fafafa;
+  background: #24211d;
+  color: #efe6cf;
   font-family: Impact, "Arial Black", sans-serif;
   letter-spacing: 0.02em;
 }
 .blinktwice-tile--v2 {
   background: #f4ecd6;
-  font-family: "Courier New", Courier, monospace;
-  font-weight: 700;
+  font-family: "Special Elite", "Courier New", Courier, monospace;
 }
 .blinktwice-tile--v3 {
-  background: #ffe45c;
+  background: #e5d7a8;
+  color: #2b241c;
   font-family: "Arial Black", Verdana, sans-serif;
   text-transform: uppercase;
   font-size: 0.86em;
 }
 .blinktwice-tile--v4 {
-  background: #ffffff;
-  color: #b3122e;
+  background: #f3ead8;
+  color: #8c2f2a;
   font-family: "Times New Roman", Times, serif;
   font-style: italic;
   font-weight: 700;
 }
 .blinktwice-tile--v5 {
-  background: #ffc8dc;
-  font-family: "Trebuchet MS", Verdana, sans-serif;
+  background: #e8dcc4;
+  color: #3a2f24;
+  font-family: "Special Elite", "Courier New", Courier, monospace;
 }
 .blinktwice-tile--v6 {
-  background: #dfeefe;
-  color: #0b2d6b;
+  background: #ded6c5;
+  color: #2f3438;
   font-family: Verdana, Geneva, sans-serif;
   text-transform: uppercase;
   font-size: 0.82em;
@@ -142,16 +347,16 @@
 
 /* Category hint (pool only): thin bottom rule. */
 .blinktwice-tile[data-hint="glue"] {
-  border-bottom: 2px solid #9aa3ad;
+  border-bottom: 2px solid #7d7468;
 }
 .blinktwice-tile[data-hint="verb"] {
-  border-bottom: 2px solid #3a8f5c;
+  border-bottom: 2px solid #4f6b45;
 }
 .blinktwice-tile[data-hint="noun"] {
-  border-bottom: 2px solid #2b6cb0;
+  border-bottom: 2px solid #3d5670;
 }
 .blinktwice-tile[data-hint="adjective"] {
-  border-bottom: 2px solid #c05621;
+  border-bottom: 2px solid #8c4a2a;
 }
 
 /* --- Pool tray & trash --- */
@@ -163,21 +368,23 @@
   align-content: flex-start;
   min-height: 72px;
   padding: 10px 8px;
-  border-radius: 12px;
-  background: #f6f1e4;
-  border: 1px solid #e0d6bf;
+  border-radius: 2px;
+  background: #e4d3a8;
+  border: 1px solid #8a7652;
+  box-shadow: inset 0 1px 4px rgba(80, 60, 30, 0.18);
   font-size: 15px;
   transition: background 0.12s ease;
 }
 
 .blinktwice-pool--over {
-  background: #efe6cf;
-  outline: 2px dashed #b9a679;
+  background: #dcc79a;
+  outline: 2px dashed #6b5d48;
   outline-offset: -4px;
 }
 
 .blinktwice-pool__empty {
-  color: rgba(0, 0, 0, 0.42);
+  color: rgba(43, 36, 28, 0.55);
+  font-family: "Special Elite", "Courier New", Courier, monospace;
   font-style: italic;
   font-size: 13px;
   padding: 4px;
@@ -190,19 +397,19 @@
   align-content: flex-start;
   min-height: 72px;
   padding: 10px 8px;
-  border-radius: 12px;
-  border: 2px dashed #c9a19a;
+  border-radius: 2px;
+  border: 2px dashed #8c2f2a;
   background: repeating-linear-gradient(
     -45deg,
-    #fbefed 0 10px,
-    #f7e5e2 10px 20px
+    #f1e2d2 0 10px,
+    #ead5c4 10px 20px
   );
   font-size: 15px;
 }
 
 .blinktwice-trash--over {
-  border-color: #b54a3c;
-  background: #f5d7d2;
+  border-color: #6e211d;
+  background: #e8cbbb;
 }
 
 .blinktwice-trash--frozen {
@@ -211,23 +418,42 @@
 
 .blinktwice-trash .blinktwice-tile {
   text-decoration: line-through;
-  text-decoration-color: rgba(181, 74, 60, 0.7);
+  text-decoration-color: rgba(140, 47, 42, 0.8);
+}
+
+.blinktwice-reconnect-icon {
+  position: fixed;
+  right: 12px;
+  bottom: 12px;
+  z-index: 20;
+  width: 2.25rem;
+  height: 2.25rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  border: 2px solid #8c2f2a;
+  background: #f7f0dc;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
+  font-size: 1.1rem;
+  pointer-events: none;
 }
 
 /* --- Ranking picks --- */
 
 .blinktwice-rank-card {
   position: relative;
-  border-radius: 14px;
+  border-radius: 2px;
   padding: 6px;
-  background: var(--chakra-colors-bg, #fff);
-  border: 2px solid transparent;
+  background: #f7f0dc;
+  border: 2px solid #b8a784;
   cursor: pointer;
   transition: border-color 0.12s ease, transform 0.12s ease;
 }
 
 .blinktwice-rank-card--picked {
-  border-color: var(--chakra-colors-lilypad-solid, #4c9a5f);
+  border-color: #8c2f2a;
+  box-shadow: inset 0 0 0 1px #8c2f2a;
 }
 
 .blinktwice-rank-card--disabled {

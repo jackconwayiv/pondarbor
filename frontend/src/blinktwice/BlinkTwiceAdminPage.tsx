@@ -867,7 +867,7 @@ export default function BlinkTwiceAdminPage() {
 
   if (!isStaff) {
     return (
-      <BlinkTwiceShell>
+      <BlinkTwiceShell noir={false}>
         <Text fontSize={APP_TEXT_SIZES.body} p="2">
           {isAuthenticated ? "Staff access required." : "Sign in required."}
         </Text>

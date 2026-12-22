@@ -5,7 +5,7 @@ MIN_EXHIBITION_PLAYERS = 2
 MAX_EXHIBITION_PLAYERS = 2
 
 DEFAULT_ROUND_COUNT = 5
-DEFAULT_TILES_PER_ROUND = 28
+DEFAULT_TILES_PER_ROUND = 30
 
 # Points awarded for 1st / 2nd / 3rd place in each round's ranking.
 ROUND_POINTS = [3, 2, 1]

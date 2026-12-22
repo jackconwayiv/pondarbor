@@ -90,6 +90,7 @@ ACTION_TYPES = [
     "unvote_skip_prompt",
     "submit_note",
     "pass_reading",
+    "continue_exhibition",
     "submit_ranking",
     "set_player_paused",
     "leave_game",

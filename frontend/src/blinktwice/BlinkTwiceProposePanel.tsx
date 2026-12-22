@@ -14,6 +14,13 @@ type ProposeKind = "word" | "prompt";
 const WORD_MAX = 64;
 const PROMPT_MAX = 500;
 
+const CATEGORY_HELP: Record<BlinkTwiceCategory, string> = {
+  glue: "Connecting words, such as articles, pronouns, prepositions, conjunctions, and helping verbs. Examples: the, my, of, and, is.",
+  verb: "Action or state words. Examples: run, hide, remember.",
+  noun: "People, places, things, and ideas. Examples: goose, kitchen, secret.",
+  adjective: "Words that describe a noun. Examples: tiny, loud, suspicious.",
+};
+
 /** Member word/prompt proposal form; staff review before anything is dealt. */
 export default function BlinkTwiceProposePanel() {
   const { getApiAccessToken } = useAppSession();
@@ -76,37 +83,43 @@ export default function BlinkTwiceProposePanel() {
         ))}
       </HStack>
       {kind === "word" ? (
-        <HStack gap="2" align="end" flexWrap="wrap">
-          <Stack gap="1" flex="1" minW="10rem">
-            <Text fontSize={APP_TEXT_SIZES.label} fontWeight="medium">
-              Word
-            </Text>
-            <Input
-              {...PANEL_FIELD_PROPS}
-              value={wordText}
-              maxLength={WORD_MAX}
-              placeholder="e.g. kumquat"
-              onChange={(e) => setWordText(e.target.value)}
-            />
-          </Stack>
-          <Stack gap="1" minW="9rem">
-            <Text fontSize={APP_TEXT_SIZES.label} fontWeight="medium">
-              Category
-            </Text>
-            <PondNativeSelect
-              fieldProps={{
-                value: category,
-                onChange: (e) => setCategory(e.target.value as BlinkTwiceCategory),
-              }}
-            >
-              {BLINKTWICE_CATEGORIES.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </PondNativeSelect>
-          </Stack>
-        </HStack>
+        <Stack gap="1">
+          <HStack gap="2" align="end" flexWrap="wrap">
+            <Stack gap="1" flex="1" minW="10rem">
+              <Text fontSize={APP_TEXT_SIZES.label} fontWeight="medium">
+                Word
+              </Text>
+              <Input
+                {...PANEL_FIELD_PROPS}
+                value={wordText}
+                maxLength={WORD_MAX}
+                placeholder="e.g. kumquat"
+                onChange={(e) => setWordText(e.target.value)}
+              />
+            </Stack>
+            <Stack gap="1" minW="9rem">
+              <Text fontSize={APP_TEXT_SIZES.label} fontWeight="medium">
+                Category
+              </Text>
+              <PondNativeSelect
+                fieldProps={{
+                  value: category,
+                  onChange: (e) => setCategory(e.target.value as BlinkTwiceCategory),
+                  "aria-describedby": "blinktwice-category-help",
+                }}
+              >
+                {BLINKTWICE_CATEGORIES.map((c) => (
+                  <option key={c} value={c}>
+                    {c}
+                  </option>
+                ))}
+              </PondNativeSelect>
+            </Stack>
+          </HStack>
+          <Text id="blinktwice-category-help" fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
+            {CATEGORY_HELP[category]}
+          </Text>
+        </Stack>
       ) : (
         <Stack gap="1">
           <Text fontSize={APP_TEXT_SIZES.label} fontWeight="medium">
@@ -124,7 +137,7 @@ export default function BlinkTwiceProposePanel() {
       )}
       <BlinkTwiceError message={error} />
       {success ? (
-        <Text role="status" color="lilypad.solid" fontWeight="medium" fontSize={APP_TEXT_SIZES.helper}>
+        <Text role="status" color="#8c2f2a" fontWeight="medium" fontSize={APP_TEXT_SIZES.helper}>
           {success}
         </Text>
       ) : null}

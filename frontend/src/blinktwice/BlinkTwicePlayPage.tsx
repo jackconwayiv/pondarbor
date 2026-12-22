@@ -62,11 +62,11 @@ function seatStatusIcon(p: BlinkTwicePlayer, session: BlinkTwiceSessionState): s
 function PromptCard({ game }: { game: BlinkTwiceGameState }) {
   const credit = game.proposed_by?.display_name ? game.proposed_by : null;
   return (
-    <BlinkTwiceCard bg="#fffdf6" borderColor="#e0d6bf">
-      <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted" textTransform="uppercase" letterSpacing="0.1em">
+    <BlinkTwiceCard className="blinktwice-prompt" bg="#f7f0dc" borderColor="#6b5d48">
+      <Text fontSize={APP_TEXT_SIZES.helper} color="#6a5c49" textTransform="uppercase" letterSpacing="0.1em">
         Round {game.round} of {game.round_count}
       </Text>
-      <Text fontFamily="Georgia, 'Times New Roman', serif" fontSize={{ base: "lg", md: "xl" }} fontWeight="bold" lineHeight="short">
+      <Text fontFamily='"Special Elite", "Courier New", Courier, monospace' fontSize={{ base: "lg", md: "xl" }} lineHeight="short">
         {game.prompt_text ?? "…"}
       </Text>
       {credit ? (
@@ -100,10 +100,10 @@ function ScoreStrip({
           gap="1"
           px="2"
           py="1"
-          borderRadius="full"
           borderWidth="1px"
-          borderColor={p.id === youId ? "lilypad.solid" : "border"}
-          bg="bg"
+          borderColor={p.id === youId ? "#8c2f2a" : "#8a7652"}
+          bg="#f7f0dc"
+          borderRadius="2px"
           opacity={p.paused ? 0.6 : 1}
         >
           <BlinkTwiceAvatar player={p} size="1.25rem" />
@@ -218,13 +218,53 @@ function ReadingPhase({
   byId,
   busy,
   onPass,
+  onContinue,
 }: {
   game: BlinkTwiceGameState;
   you: BlinkTwiceYouState;
   byId: Map<number, BlinkTwicePlayer>;
   busy: boolean;
   onPass: () => void;
+  onContinue: () => void;
 }) {
+  if (game.is_exhibition && game.exhibition_reveal) {
+    const continued = game.exhibition_continued ?? [];
+    const iContinued = continued.includes(you.player_id);
+    const waiting = game.active_player_ids
+      .filter((pid) => !continued.includes(pid))
+      .map((pid) => byId.get(pid)?.display_name)
+      .filter(Boolean);
+    const notes = Object.entries(game.players)
+      .filter(([, ps]) => ps.board)
+      .map(([pid, ps]) => ({ player: byId.get(Number(pid)), tiles: ps.board! }));
+    return (
+      <Stack gap="2">
+        <BlinkTwiceCard>
+          <Text fontWeight="semibold" fontSize={APP_TEXT_SIZES.body}>
+            Both notes
+          </Text>
+          <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
+            Here are both submissions from this round.
+          </Text>
+        </BlinkTwiceCard>
+        <SimpleGrid columns={{ base: 1, sm: 2 }} gap="2">
+          {notes.map((r, i) => (
+            <NoteCard key={r.player?.id ?? i} player={r.player} tiles={r.tiles} />
+          ))}
+        </SimpleGrid>
+        {iContinued ? (
+          <Text fontSize={APP_TEXT_SIZES.body}>
+            ✅ Ready. {waiting.length > 0 ? `Waiting for ${waiting.join(", ")}…` : "Continuing…"}
+          </Text>
+        ) : (
+          <PondButton size="lg" loading={busy} disabled={you.paused} onClick={onContinue}>
+            Continue
+          </PondButton>
+        )}
+      </Stack>
+    );
+  }
+
   const readerId = game.reading_player_id;
   const reader = readerId != null ? byId.get(readerId) : undefined;
   const yourTurn = readerId === you.player_id;
@@ -253,7 +293,9 @@ function ReadingPhase({
             </Text>
             <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
               {game.is_exhibition
-                ? "Listen up — then you'll share yours."
+                ? you.passed_reading
+                  ? "Listen up."
+                  : "Listen up — then you'll share yours."
                 : "Listen up — you'll rank the notes next."}
             </Text>
           </BlinkTwiceCard>
@@ -423,8 +465,8 @@ function EndedPhase({
               gap="2"
               px="2"
               py="1"
-              borderRadius="md"
-              bg={row.player_id === youId ? "lilypad.subtle" : undefined}
+              borderRadius="2px"
+              bg={row.player_id === youId ? "#e4d3a8" : undefined}
             >
               {!exhibition ? (
                 <Text w="2rem" textAlign="center" fontSize="lg">
@@ -526,6 +568,8 @@ export default function BlinkTwicePlayPage() {
   const [fatal, setFatal] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [socketOpen, setSocketOpen] = useState(false);
+  const [everConnected, setEverConnected] = useState(false);
+  const [showReconnect, setShowReconnect] = useState(false);
   const skipRefetchAtVersionRef = useRef(0);
   const moveSeqRef = useRef(0);
   const sessionRef = useRef(session);
@@ -539,7 +583,10 @@ export default function BlinkTwicePlayPage() {
     roomCode,
     playerToken,
     skipRefetchAtVersionRef,
-    onConnectionChange: setSocketOpen,
+    onConnectionChange: (open) => {
+      setSocketOpen(open);
+      if (open) setEverConnected(true);
+    },
     onState: (next) => {
       applyState(next);
       if (next.status === "lobby") navigate(`/blinktwice/lobby/${roomCode}`, { replace: true });
@@ -553,6 +600,15 @@ export default function BlinkTwicePlayPage() {
       }
     },
   });
+
+  useEffect(() => {
+    if (socketOpen || !everConnected) {
+      setShowReconnect(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setShowReconnect(true), 2500);
+    return () => window.clearTimeout(timer);
+  }, [socketOpen, everConnected]);
 
   useEffect(() => {
     if (!error) return;
@@ -650,8 +706,15 @@ export default function BlinkTwicePlayPage() {
 
       <ScoreStrip session={session} youId={you.player_id} exhibition={exhibition} />
 
-      {inGame && !socketOpen ? (
-        <BlinkTwiceBanner tone="warning">Reconnecting… your seat is paused until you&apos;re back.</BlinkTwiceBanner>
+      {inGame && showReconnect ? (
+        <div
+          className="blinktwice-reconnect-icon"
+          role="status"
+          aria-label="Reconnecting. Your seat is paused until you're back."
+          title="Reconnecting…"
+        >
+          <span aria-hidden>📵</span>
+        </div>
       ) : null}
       {inGame && socketOpen && me?.host_paused ? (
         <BlinkTwiceBanner tone="warning">
@@ -695,6 +758,7 @@ export default function BlinkTwicePlayPage() {
             byId={byId}
             busy={busy}
             onPass={() => void act({ type: "pass_reading" })}
+            onContinue={() => void act({ type: "continue_exhibition" })}
           />
         </>
       ) : null}

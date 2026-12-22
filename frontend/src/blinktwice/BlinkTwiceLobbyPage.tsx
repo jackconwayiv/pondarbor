@@ -25,7 +25,12 @@ import type { BlinkTwiceAction, BlinkTwiceSessionState } from "./types";
 import { useBlinkTwiceSessionSync } from "./useBlinkTwiceSessionSync";
 
 const ROUND_OPTIONS = Array.from({ length: ROUNDS_MAX - ROUNDS_MIN + 1 }, (_, i) => ROUNDS_MIN + i);
-const TILE_OPTIONS = Array.from({ length: (TILES_MAX - TILES_MIN) / 4 + 1 }, (_, i) => TILES_MIN + i * 4);
+const TILE_OPTIONS = Array.from(
+  new Set([
+    ...Array.from({ length: (TILES_MAX - TILES_MIN) / 4 + 1 }, (_, i) => TILES_MIN + i * 4),
+    30,
+  ]),
+).sort((a, b) => a - b);
 
 export default function BlinkTwiceLobbyPage() {
   const navigate = useNavigate();
@@ -167,8 +172,9 @@ export default function BlinkTwiceLobbyPage() {
               px="2"
               py="2"
               borderWidth="1px"
-              borderColor={p.id === youId ? "lilypad.solid" : "border"}
-              borderRadius="md"
+              borderColor={p.id === youId ? "#8c2f2a" : "#8a7652"}
+              borderRadius="2px"
+              bg="#f7f0dc"
               minW={0}
             >
               <BlinkTwiceAvatar player={p} />
@@ -190,8 +196,8 @@ export default function BlinkTwiceLobbyPage() {
               py="2"
               borderWidth="1px"
               borderStyle="dashed"
-              borderColor="border"
-              borderRadius="md"
+              borderColor="#8a7652"
+              borderRadius="2px"
               color="fg.muted"
               fontSize={APP_TEXT_SIZES.helper}
             >
@@ -237,7 +243,7 @@ export default function BlinkTwiceLobbyPage() {
                 <PondNativeSelect
                   rootProps={{ disabled: busy || !session || ended }}
                   fieldProps={{
-                    value: String(session?.tiles_per_round ?? 28),
+                    value: String(session?.tiles_per_round ?? 30),
                     onChange: (e) =>
                       void act({ type: "update_settings", tiles_per_round: Number(e.target.value) }),
                   }}
@@ -249,7 +255,7 @@ export default function BlinkTwiceLobbyPage() {
                   ))}
                 </PondNativeSelect>
               ) : (
-                <Text fontWeight="semibold">{session?.tiles_per_round ?? "—"}</Text>
+                <Text fontWeight="semibold">{session?.tiles_per_round ?? 30}</Text>
               )}
             </Stack>
           </SimpleGrid>

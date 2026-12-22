@@ -116,6 +116,9 @@ export type BlinkTwiceGameState = {
   rank_places: number;
   /** Two-player practice: no ranking, scores, or lifetime/achievements. */
   is_exhibition?: boolean;
+  /** Exhibition only: both notes are shown until both players continue. */
+  exhibition_reveal?: boolean;
+  exhibition_continued?: number[];
   players: Record<string, BlinkTwicePublicPlayerState>;
   last_round: BlinkTwiceLastRound | null;
   final_scores: BlinkTwiceFinalScore[];
@@ -265,6 +268,7 @@ export type BlinkTwiceAction =
   | { type: "unvote_skip_prompt" }
   | { type: "submit_note" }
   | { type: "pass_reading" }
+  | { type: "continue_exhibition" }
   | { type: "submit_ranking"; places: number[] }
   | { type: "set_player_paused"; target_player_id: number; paused: boolean }
   | { type: "leave_game" };

@@ -25,6 +25,7 @@ import {
   savePlayerToken,
 } from "./api";
 import { BlinkTwiceError } from "./BlinkTwiceBits";
+import "./blinktwice.css";
 import BlinkTwiceLifetimeStatsPanel from "./BlinkTwiceLifetimeStatsPanel";
 import BlinkTwiceProposePanel from "./BlinkTwiceProposePanel";
 import { sanitizeDisplayNameInput, sanitizeRoomCodeInput } from "./blinktwiceUi";
@@ -297,7 +298,7 @@ export default function BlinkTwiceEntryPage() {
         borderBottomWidth="1px"
         borderColor="border"
       >
-        <Text fontFamily="mono" fontWeight="bold">
+        <Text fontFamily='"Special Elite", "Courier New", Courier, monospace' fontWeight="bold" letterSpacing="0.12em">
           {row.short_code}
         </Text>
         <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
@@ -340,9 +341,15 @@ export default function BlinkTwiceEntryPage() {
     !!mine && mine.open_lobby.length + mine.in_progress.length + mine.completed.length === 0;
 
   return (
-    <Stack flex="1" minH="full" gap="0" {...fullBleedStackProps}>
-      <Box flex="1" bg="bg" px={0} py="2">
-        <Box {...APP_SHELL_TRAY_PROPS} maxW="3xl">
+    <Stack flex="1" minH="full" gap="0" className="blinktwice-noir" {...fullBleedStackProps}>
+      <Box flex="1" bg="#d8ccb0" px={0} py="2">
+        <Box
+          {...APP_SHELL_TRAY_PROPS}
+          className="blinktwice-noir__sheet"
+          maxW="3xl"
+          bg="#efe6cf"
+          borderColor="#5c5040"
+        >
           <Tabs.Root value={tab} onValueChange={(d) => setTab(d.value as EntryTab)} variant="plain">
             <Stack gap="2" px="2" pt="2" pb="2">
               <Box {...PANEL_ENTRY_CARD_PROPS}>
@@ -372,10 +379,10 @@ export default function BlinkTwiceEntryPage() {
                   gap="2"
                   px="3"
                   py="2"
-                  borderRadius="lg"
-                  bg="lilypad.subtle"
+                  borderRadius="2px"
+                  bg="#e4d3a8"
                   borderWidth="1px"
-                  borderColor="lilypad.solid"
+                  borderColor="#6b5d48"
                 >
                   <Text fontSize={APP_TEXT_SIZES.body}>
                     Resume <b>{t.short_code}</b> · {t.label}

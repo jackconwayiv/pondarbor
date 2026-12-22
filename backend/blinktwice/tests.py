@@ -173,6 +173,29 @@ class BlinkTwiceGameTestBase(TestCase):
         res = self._action({"type": "submit_note"}, player_id=player_id)
         self.assertEqual(res.status_code, 200, res.content)
 
+    def _expire_results_pause(self) -> None:
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        session = self._session()
+        if session.status != BlinkTwiceSession.Status.RESULTS:
+            return
+        state = dict(session.state)
+        state["results_advance_not_before"] = (timezone.now() - timedelta(seconds=1)).isoformat()
+        session.state = state
+        session.save(update_fields=["state"])
+
+    def _finish_results_pause(self) -> dict:
+        self._expire_results_pause()
+        pid = self._player_ids()[0]
+        res = self.client.get(
+            f"/api/v1/blinktwice/sessions/{self.code}/hand/",
+            HTTP_X_BLINKTWICE_PLAYER_TOKEN=self.tokens[pid],
+        )
+        self.assertEqual(res.status_code, 200, res.content)
+        return res.json()
+
     def _compose_and_read_all(self) -> None:
         for pid in self._player_ids():
             self._place_and_submit(pid)
@@ -347,6 +370,15 @@ class RankingTests(BlinkTwiceGameTestBase):
         )
         self.assertEqual(scores, {a: 2 + 2 + 1, b: 3 + 3 + 3, c: 2 + 3 + 2, d: 1 + 1 + 1})
         session = self._session()
+        self.assertEqual(session.status, BlinkTwiceSession.Status.RESULTS)
+        self.assertEqual(session.current_round, 1)
+        self.assertTrue(session.state["results_revealed_at"])
+        self.assertTrue(session.state["results_advance_not_before"])
+        self.assertEqual(session.state["last_round"]["round"], 1)
+
+        body = self._finish_results_pause()
+        self.assertEqual(body["status"], "compose")
+        session = self._session()
         self.assertEqual(session.status, BlinkTwiceSession.Status.COMPOSE)
         self.assertEqual(session.current_round, 2)
         for pid in (a, b, c, d):
@@ -384,7 +416,12 @@ class RankingTests(BlinkTwiceGameTestBase):
         for pid, places in {a: [b, c], b: [a, c], c: [a, b]}.items():
             self._action({"type": "submit_ranking", "places": places}, player_id=pid)
         session = self._session()
+        self.assertEqual(session.status, BlinkTwiceSession.Status.RESULTS)
+        self.assertFalse(BlinkTwiceSessionPlacement.objects.filter(session=session).exists())
+        self._finish_results_pause()
+        session = self._session()
         self.assertEqual(session.status, BlinkTwiceSession.Status.ENDED)
+        self.assertTrue(session.state.get("final_reveal_at"))
         self.assertEqual(session.ended_reason, "completed")
         self.assertEqual(BlinkTwiceSessionPlacement.objects.filter(session=session).count(), 3)
         result = BlinkTwiceGameResult.objects.get(session=session)
@@ -534,6 +571,67 @@ class ProposalTests(TestCase):
         self._propose_prompt()
         body = self.staff_client.get("/api/v1/users/staff/pending-summary/").json()
         self.assertEqual(body["pending_blinktwice"], 2)
+
+
+class ResultsPauseTests(BlinkTwiceGameTestBase):
+    def _rank_all(self) -> None:
+        ids = self._player_ids()
+        for pid in ids:
+            others = [other for other in ids if other != pid]
+            places = self._session().state and others[:2]
+            res = self._action({"type": "submit_ranking", "places": places}, player_id=pid)
+            self.assertEqual(res.status_code, 200, res.content)
+
+    def test_pause_stays_until_deadline_and_ignores_conditional_version(self):
+        self._create_room(guests=2)
+        self._start()
+        self._compose_and_read_all()
+        self._rank_all()
+        session = self._session()
+        self.assertEqual(session.status, BlinkTwiceSession.Status.RESULTS)
+        pid = self._player_ids()[0]
+        url = f"/api/v1/blinktwice/sessions/{self.code}/hand/"
+        early = self.client.get(
+            url,
+            {"since": session.state_version},
+            HTTP_X_BLINKTWICE_PLAYER_TOKEN=self.tokens[pid],
+        )
+        self.assertEqual(early.status_code, 304)
+        hand = self.client.get(url, HTTP_X_BLINKTWICE_PLAYER_TOKEN=self.tokens[pid]).json()
+        self.assertEqual(hand["status"], "results")
+        self.assertIsNotNone(hand["state"]["results_revealed_at"])
+        self.assertIsNotNone(hand["state"]["server_now"])
+        self.assertTrue(hand["state"]["last_round"]["boards"])
+
+        version = session.state_version
+        self._expire_results_pause()
+        late = self.client.get(
+            url,
+            {"since": version},
+            HTTP_X_BLINKTWICE_PLAYER_TOKEN=self.tokens[pid],
+        )
+        self.assertEqual(late.status_code, 200, late.content)
+        self.assertEqual(late.json()["status"], "compose")
+        self.assertEqual(late.json()["state"]["round"], 2)
+
+    def test_pause_advances_when_players_are_disconnected(self):
+        self._create_room(guests=2)
+        self._start()
+        self._compose_and_read_all()
+        self._rank_all()
+        session = self._session()
+        for pid in self._player_ids():
+            BlinkTwicePlayer.objects.filter(id=pid).update(connection_count=0)
+            adjust_player_connection(session.id, pid, 0)
+        self._expire_results_pause()
+        res = self.client.get(f"/api/v1/blinktwice/sessions/{self.code}/")
+        self.assertEqual(res.status_code, 200, res.content)
+        self.assertEqual(res.json()["status"], "compose")
+
+    def test_results_counts_as_in_progress(self):
+        from blinktwice.gameplay import IN_GAME_STATUSES
+
+        self.assertIn(BlinkTwiceSession.Status.RESULTS, IN_GAME_STATUSES)
 
 
 class ExhibitionTests(BlinkTwiceGameTestBase):

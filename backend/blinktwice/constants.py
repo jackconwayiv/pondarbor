@@ -10,6 +10,10 @@ DEFAULT_TILES_PER_ROUND = 30
 # Points awarded for 1st / 2nd / 3rd place in each round's ranking.
 ROUND_POINTS = [3, 2, 1]
 
+# Shared pause on the round results before the next round (or the final standings).
+# Keep in sync with frontend RESULTS_PAUSE_MS in blinktwiceScoreReveal.ts.
+RESULTS_PAUSE_MS = 5000
+
 TILES_MIN = 8
 TILES_MAX = 40
 ROUNDS_MIN = 1

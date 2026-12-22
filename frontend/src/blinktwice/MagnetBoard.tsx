@@ -27,7 +27,14 @@ export function MagnetBoardView({ tiles, emptyLabel }: MagnetBoardViewProps) {
         <div className="blinktwice-board__empty">{emptyLabel}</div>
       ) : null}
       {tiles.map((tile) => (
-        <div key={tile.id} className="blinktwice-board__slot" style={slotStyle(tile)}>
+        <div
+          key={tile.id}
+          className="blinktwice-board__slot"
+          style={slotStyle(tile)}
+          data-bt-tile={tile.id}
+          data-bt-zone="board"
+          data-bt-rotation={tile.rotation ?? 0}
+        >
           <MagnetTile tile={tile} className="blinktwice-tile--static" />
         </div>
       ))}
@@ -63,6 +70,7 @@ export function MagnetBoard({ tiles, selectedTileId, onTileTap, disabled = false
           <DraggableMagnetTile
             tile={tile}
             zone="board"
+            rotationForMotion={tile.rotation ?? 0}
             disabled={disabled}
             selected={tile.id === selectedTileId}
             onTap={() => onTileTap(tile.id)}

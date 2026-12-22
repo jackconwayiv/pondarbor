@@ -288,9 +288,33 @@
 .blinktwice-tile--overlay {
   cursor: grabbing;
   font-size: 15px;
+  transform: scale(1.1) rotate(-2deg);
   box-shadow:
-    0 6px 14px rgba(0, 0, 0, 0.28),
-    0 2px 4px rgba(0, 0, 0, 0.2);
+    0 10px 20px rgba(0, 0, 0, 0.32),
+    0 3px 6px rgba(0, 0, 0, 0.22);
+  animation: blinktwice-lift 140ms ease-out;
+}
+
+.blinktwice-drag-overlay {
+  filter: drop-shadow(0 8px 10px rgba(40, 28, 12, 0.25));
+}
+
+.blinktwice-tile-flight {
+  position: fixed;
+  z-index: 1000;
+  margin: 0;
+  pointer-events: none;
+  transform-origin: top left;
+  box-sizing: border-box;
+}
+
+@keyframes blinktwice-lift {
+  from {
+    transform: scale(1) rotate(0deg);
+  }
+  to {
+    transform: scale(1.1) rotate(-2deg);
+  }
 }
 
 .blinktwice-tile--selected {
@@ -468,4 +492,327 @@
   font-size: 1.6rem;
   line-height: 1;
   filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.3));
+}
+
+/* --- Motion --- */
+
+.blinktwice-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.blinktwice-typewriter {
+  position: relative;
+  display: inline-block;
+}
+
+.blinktwice-typewriter__ghost {
+  visibility: hidden;
+}
+
+.blinktwice-typewriter__typed {
+  position: absolute;
+  inset: 0;
+}
+
+.blinktwice-typewriter__cursor {
+  display: inline-block;
+  width: 0.55em;
+  height: 1em;
+  margin-left: 1px;
+  vertical-align: -0.12em;
+  background: var(--bt-ink, #2b241c);
+  animation: blinktwice-cursor 0.7s steps(1) infinite;
+}
+
+@keyframes blinktwice-cursor {
+  50% {
+    opacity: 0;
+  }
+}
+
+.blinktwice-phase-enter {
+  animation: blinktwice-phase-in 380ms cubic-bezier(0.2, 0.7, 0.3, 1) both;
+}
+
+@keyframes blinktwice-phase-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.blinktwice-reader-enter {
+  animation: blinktwice-reader-in 420ms cubic-bezier(0.2, 0.7, 0.3, 1) both;
+}
+
+@keyframes blinktwice-reader-in {
+  from {
+    opacity: 0;
+    transform: translateX(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.blinktwice-note-enter,
+.blinktwice-note-slide-left,
+.blinktwice-note-slide-right {
+  animation: blinktwice-phase-in 420ms cubic-bezier(0.2, 0.7, 0.3, 1) both;
+}
+
+.blinktwice-note-slide-left {
+  animation-name: blinktwice-slide-left;
+}
+
+.blinktwice-note-slide-right {
+  animation-name: blinktwice-slide-right;
+}
+
+@keyframes blinktwice-slide-left {
+  from {
+    opacity: 0;
+    transform: translateX(-28px) rotate(-1.5deg);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes blinktwice-slide-right {
+  from {
+    opacity: 0;
+    transform: translateX(28px) rotate(1.5deg);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.blinktwice-stamp {
+  display: inline-block;
+  transform-origin: center;
+  animation: blinktwice-stamp 420ms cubic-bezier(0.2, 0.9, 0.3, 1.3) both;
+}
+
+@keyframes blinktwice-stamp {
+  0% {
+    opacity: 0;
+    transform: scale(2.4) rotate(-18deg);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(0.88) rotate(-4deg);
+  }
+  75% {
+    transform: scale(1.08) rotate(2deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+.blinktwice-rank-card__badge.blinktwice-stamp {
+  animation-name: blinktwice-medal-stamp;
+}
+
+@keyframes blinktwice-medal-stamp {
+  0% {
+    opacity: 0;
+    transform: scale(2.2) rotate(-22deg);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(0.9) rotate(-6deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+.blinktwice-winner-stamp {
+  display: inline-block;
+  margin-top: 0.4rem;
+  padding: 0.1em 0.7em;
+  border: 3px double var(--bt-stamp, #8c2f2a);
+  border-radius: 3px;
+  color: var(--bt-stamp, #8c2f2a);
+  font-size: 1.15rem;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  transform: rotate(-6deg);
+  animation: blinktwice-winner-stamp 560ms cubic-bezier(0.2, 0.9, 0.3, 1.3) both;
+}
+
+@keyframes blinktwice-winner-stamp {
+  0% {
+    opacity: 0;
+    transform: scale(2.8) rotate(-24deg);
+  }
+  55% {
+    opacity: 1;
+    transform: scale(0.92) rotate(-8deg);
+  }
+  78% {
+    transform: scale(1.06) rotate(-5deg);
+  }
+  100% {
+    opacity: 0.92;
+    transform: scale(1) rotate(-6deg);
+  }
+}
+
+.blinktwice-results {
+  position: relative;
+}
+
+.blinktwice-results__row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid #b8a784;
+  border-radius: 2px;
+  background: #f7f0dc;
+}
+
+.blinktwice-results__row--you {
+  background: #e4d3a8;
+  border-color: #8c2f2a;
+}
+
+.blinktwice-results__row--podium {
+  box-shadow: inset 3px 0 0 #8c2f2a;
+}
+
+.blinktwice-results__place {
+  width: 1.8rem;
+  text-align: center;
+  font-size: 1.15rem;
+}
+
+.blinktwice-results__delta {
+  min-width: 2.4rem;
+  text-align: right;
+  color: #8c2f2a;
+  font-weight: 700;
+  opacity: 0;
+  transform: translateX(14px);
+}
+
+.blinktwice-results__delta--in {
+  animation: blinktwice-delta-in 450ms cubic-bezier(0.2, 0.8, 0.3, 1) forwards;
+}
+
+.blinktwice-results__delta--in.blinktwice-results__delta--settled {
+  animation: none;
+  opacity: 1;
+  transform: none;
+}
+
+@keyframes blinktwice-delta-in {
+  from {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.blinktwice-results__score {
+  min-width: 2rem;
+  text-align: right;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.blinktwice-final-row {
+  transition: opacity 200ms ease;
+}
+
+.blinktwice-final-row--hidden {
+  opacity: 0;
+  transform: translateX(-12px);
+}
+
+.blinktwice-final-row--shown {
+  animation: blinktwice-final-row-in 360ms cubic-bezier(0.2, 0.8, 0.3, 1) both;
+}
+
+@keyframes blinktwice-final-row-in {
+  from {
+    opacity: 0;
+    transform: translateX(-16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.blinktwice-final-row--winner {
+  animation: blinktwice-winner-row 640ms cubic-bezier(0.2, 0.9, 0.3, 1.3) both;
+  box-shadow: inset 0 0 0 2px #8c2f2a;
+}
+
+.blinktwice-final-row--winner.blinktwice-final-row--winner-settled {
+  animation: none;
+  opacity: 1;
+  transform: none;
+}
+
+@keyframes blinktwice-winner-row {
+  0% {
+    opacity: 0;
+    transform: scale(1.18) rotate(-2deg);
+  }
+  60% {
+    opacity: 1;
+    transform: scale(0.98) rotate(0.6deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .blinktwice-noir *,
+  .blinktwice-noir *::before,
+  .blinktwice-noir *::after,
+  .blinktwice-tile--overlay,
+  .blinktwice-tile-flight {
+    animation-duration: 0.001ms !important;
+    animation-delay: 0ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+
+  .blinktwice-typewriter__cursor {
+    display: none;
+  }
+
+  .blinktwice-results__delta--in {
+    opacity: 1;
+    transform: none;
+  }
 }

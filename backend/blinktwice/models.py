@@ -21,6 +21,7 @@ class BlinkTwiceSession(models.Model):
         COMPOSE = "compose", "Compose"
         READING = "reading", "Reading"
         RANKING = "ranking", "Ranking"
+        RESULTS = "results", "Results"
         ENDED = "ended", "Ended"
 
     short_code = models.CharField(max_length=4, unique=True, db_index=True)

@@ -2,9 +2,10 @@ import copy
 import random
 import re
 import string
+import time
 
 from django.core.exceptions import ObjectDoesNotExist
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, OperationalError, transaction
 from django.db.models import Case, F, IntegerField, Max, Prefetch, Q, When
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -28,6 +29,7 @@ from blinktwice.endgame import bump_user_stats, full_lifetime_stats_for_user, li
 from blinktwice.gameplay import (
     IN_GAME_STATUSES,
     active_players,
+    advance_results_if_due,
     close_stale_open_lobby_sessions,
     commit_session,
     effective_paused,
@@ -372,6 +374,7 @@ def join_session(request, code: str):
 @permission_classes([AllowAny])
 def session_state(request, code: str):
     session = _load_session(code)
+    advance_results_if_due(session)
     not_modified = _version_not_modified_response(session, request)
     if not_modified is not None:
         return not_modified
@@ -388,6 +391,8 @@ def hand_state(request, code: str):
     player = _player_from_request(players, request)
     if player is None:
         return _bad("Missing or invalid player token.", 403)
+    if advance_results_if_due(session):
+        players = ordered_players(session)
     not_modified = _version_not_modified_response(session, request)
     if not_modified is not None:
         return not_modified
@@ -626,6 +631,9 @@ ACTION_HANDLERS = {
 }
 
 
+SQLITE_LOCK_RETRIES = 6
+
+
 @api_view(["POST"])
 @permission_classes([AllowAny])
 def session_action(request, code: str):
@@ -634,34 +642,46 @@ def session_action(request, code: str):
     data = serializer.validated_data
     action_type = data["type"]
 
-    with transaction.atomic():
-        session = _load_session_locked(code)
-        players = ordered_players(session)
-        actor = _player_from_request(players, request)
+    advance_results_if_due(_load_session(code))
 
-        if action_type in HOST_ACTIONS:
-            if not _host_ok(session, request):
-                return _bad("Only the room creator can do that.", 403)
-        elif actor is None:
-            return _bad("Missing or invalid player token.", 403)
+    # SQLite refuses to upgrade a read transaction to a write while another
+    # connection is writing, and it fails immediately instead of waiting.
+    # Retry the whole action so simultaneous submissions are not lost.
+    for attempt in range(SQLITE_LOCK_RETRIES):
+        try:
+            with transaction.atomic():
+                session = _load_session_locked(code)
+                players = ordered_players(session)
+                actor = _player_from_request(players, request)
 
-        if action_type in ACTIVE_SEAT_ACTIONS and effective_paused(actor, session.status):
-            return _bad(
-                "Your seat is paused. Reconnect or ask the room creator to resume you.",
-                status.HTTP_409_CONFLICT,
-            )
+                if action_type in HOST_ACTIONS:
+                    if not _host_ok(session, request):
+                        return _bad("Only the room creator can do that.", 403)
+                elif actor is None:
+                    return _bad("Missing or invalid player token.", 403)
 
-        state = copy.deepcopy(session.state or {})
-        err = ACTION_HANDLERS[action_type](
-            session=session, state=state, players=players, actor=actor, data=data
-        )
-        if err is not None:
-            transaction.set_rollback(True)
-            return err
+                if action_type in ACTIVE_SEAT_ACTIONS and effective_paused(actor, session.status):
+                    return _bad(
+                        "Your seat is paused. Reconnect or ask the room creator to resume you.",
+                        status.HTTP_409_CONFLICT,
+                    )
 
-        maybe_advance(session, state)
-        commit_session(session, state)
-        session_id = session.id
+                state = copy.deepcopy(session.state or {})
+                err = ACTION_HANDLERS[action_type](
+                    session=session, state=state, players=players, actor=actor, data=data
+                )
+                if err is not None:
+                    transaction.set_rollback(True)
+                    return err
+
+                maybe_advance(session, state)
+                commit_session(session, state)
+                session_id = session.id
+            break
+        except OperationalError as exc:
+            if "locked" not in str(exc).lower() or attempt == SQLITE_LOCK_RETRIES - 1:
+                raise
+            time.sleep(0.05 * (attempt + 1))
 
     session = BlinkTwiceSession.objects.get(id=session_id)
     players = ordered_players(session)

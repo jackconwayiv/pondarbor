@@ -69,6 +69,8 @@ type DraggableMagnetTileProps = MagnetTileProps & {
   zone: BlinkTwiceTileZone;
   disabled?: boolean;
   onTap?: () => void;
+  /** Rotation applied by a parent, used only to animate tilt changes. */
+  rotationForMotion?: number;
 };
 
 export function DraggableMagnetTile({
@@ -80,6 +82,7 @@ export function DraggableMagnetTile({
   showCategory,
   selected,
   style,
+  rotationForMotion,
 }: DraggableMagnetTileProps) {
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: tileDragId(tile.id),
@@ -91,6 +94,9 @@ export function DraggableMagnetTile({
       ref={setNodeRef}
       {...attributes}
       {...listeners}
+      data-bt-tile={tile.id}
+      data-bt-zone={zone}
+      data-bt-rotation={rotationForMotion ?? rotation ?? 0}
       role="button"
       aria-label={`${tile.text} (${tile.category})`}
       onClick={disabled ? undefined : onTap}

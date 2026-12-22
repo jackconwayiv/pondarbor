@@ -14,6 +14,8 @@ import {
 import { HStack, Stack, Text } from "@chakra-ui/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { useBlinkTwiceTileMotion, type FlightOrigin } from "./blinktwiceTileMotion";
+
 import PondButton from "../PondButton";
 import { APP_TEXT_SIZES } from "../theme/typography";
 import { BlinkTwiceCard } from "./BlinkTwiceBits";
@@ -73,6 +75,8 @@ export default function BlinkTwiceComposePhase({
   const [selectedTileId, setSelectedTileId] = useState<number | null>(null);
   const [poolSlots, setPoolSlots] = useState<PoolSlot[]>([]);
   const poolRoundRef = useRef(game.round);
+  const motionRootRef = useRef<HTMLDivElement>(null);
+  const flightOriginRef = useRef<FlightOrigin | null>(null);
   const heldTiles = useMemo(
     () => [...you.pool, ...you.board, ...you.trash],
     [you.pool, you.board, you.trash],
@@ -132,6 +136,10 @@ export default function BlinkTwiceComposePhase({
     const data = event.active.data.current as BlinkTwiceDragData | undefined;
     const destination = event.over ? DROP_ZONES[String(event.over.id)] : undefined;
     if (!data || !destination || !event.over) return;
+    const overlay = document.querySelector<HTMLElement>(".blinktwice-tile--overlay");
+    const rememberDropOrigin = () => {
+      if (overlay) flightOriginRef.current = { tileId: data.tileId, rect: overlay.getBoundingClientRect() };
+    };
 
     if (destination === "board") {
       if (!canEdit) return;
@@ -141,6 +149,7 @@ export default function BlinkTwiceComposePhase({
       const x = (dragged.left + dragged.width / 2 - board.left) / board.width;
       const y = (dragged.top + dragged.height / 2 - board.top) / board.height;
       const existing = you.board.find((t) => t.id === data.tileId);
+      rememberDropOrigin();
       onMove(data.tileId, "board", {
         x: clampBoardCoord(x),
         y: clampBoardCoord(y),
@@ -151,6 +160,7 @@ export default function BlinkTwiceComposePhase({
     }
     if (destination === data.from) return;
     if (destination === "trash" && !canTrash) return;
+    rememberDropOrigin();
     onMove(data.tileId, destination);
   }
 
@@ -169,6 +179,16 @@ export default function BlinkTwiceComposePhase({
     onMove(selectedTile.id, "board", { x: selectedTile.x, y: selectedTile.y, rotation });
   }
 
+  const layoutKey = JSON.stringify([
+    game.round,
+    you.submitted,
+    you.pool.map((t) => t.id),
+    you.board.map((t) => [t.id, t.x, t.y, t.rotation]),
+    you.trash.map((t) => t.id),
+    poolSlots.map((slot) => [slot.id, slot.present]),
+  ]);
+  useBlinkTwiceTileMotion(motionRootRef, layoutKey, flightOriginRef);
+
   const activeIds = new Set(game.active_player_ids);
   const stillComposing = players.filter(
     (p) => activeIds.has(p.id) && !game.players[String(p.id)]?.submitted,
@@ -182,13 +202,17 @@ export default function BlinkTwiceComposePhase({
       onDragEnd={handleDragEnd}
       onDragCancel={() => setActiveTile(null)}
     >
+      <div ref={motionRootRef}>
       <Stack gap="2">
         {you.submitted ? (
           <>
             <BlinkTwiceCard>
               <Stack gap="1">
                 <Text fontWeight="semibold" fontSize={APP_TEXT_SIZES.body}>
-                  ✅ Note submitted
+                  <span className="blinktwice-stamp" aria-hidden>
+                    ✅
+                  </span>{" "}
+                  Note submitted
                 </Text>
                 <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
                   {stillComposing.length > 0
@@ -295,9 +319,23 @@ export default function BlinkTwiceComposePhase({
           </PondButton>
         </HStack>
       </Stack>
+      </div>
 
-      <DragOverlay dropAnimation={null}>
-        {activeTile ? <MagnetTile tile={activeTile} className="blinktwice-tile--overlay" /> : null}
+      <DragOverlay
+        dropAnimation={null}
+        className="blinktwice-drag-overlay"
+      >
+        {activeTile ? (
+          <MagnetTile
+            tile={activeTile}
+            className="blinktwice-tile--overlay"
+            rotation={
+              activeTile && you.board.some((t) => t.id === activeTile.id)
+                ? (you.board.find((t) => t.id === activeTile.id) as { rotation?: number }).rotation ?? 0
+                : undefined
+            }
+          />
+        ) : null}
       </DragOverlay>
     </DndContext>
   );

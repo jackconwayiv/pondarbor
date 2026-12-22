@@ -1,5 +1,5 @@
 import { Box, Collapsible, Heading, HStack, Image, SimpleGrid, Stack, Text } from "@chakra-ui/react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate, useParams } from "react-router";
 
 import PondButton from "../PondButton";
@@ -21,6 +21,7 @@ import {
   BlinkTwiceShell,
 } from "./BlinkTwiceBits";
 import BlinkTwiceComposePhase, { type TilePlacement } from "./BlinkTwiceComposePhase";
+import { BlinkTwiceResultsPhase, useFinalStandingsReveal, useReducedMotion } from "./BlinkTwiceResults";
 import {
   PLACE_LABELS,
   PLACE_MEDALS,
@@ -46,17 +47,60 @@ function newerOrEqual(next: BlinkTwiceSessionState, cur: BlinkTwiceSessionState 
   return !cur || next.state_version >= cur.state_version;
 }
 
-function seatStatusIcon(p: BlinkTwicePlayer, session: BlinkTwiceSessionState): string {
+function seatStatusIcon(p: BlinkTwicePlayer, session: BlinkTwiceSessionState): ReactNode {
   if (p.host_paused) return "⏸️";
   if (!p.connected && isInGameStatus(session.status)) return "📵";
   const ps = session.state.players[String(p.id)];
-  if (session.status === "compose") return ps?.submitted ? "✅" : "✍️";
+  if (session.status === "compose") {
+    return ps?.submitted ? (
+      <span className="blinktwice-stamp" key={`${p.id}-submitted`}>
+        ✅
+      </span>
+    ) : (
+      "✍️"
+    );
+  }
   if (session.status === "reading") {
     if (session.state.reading_player_id === p.id) return "📣";
     return ps?.passed_reading ? "✔️" : "";
   }
   if (session.status === "ranking") return ps?.ranked ? "✅" : "🤔";
   return "";
+}
+
+function TypewriterText({ text, revealKey }: { text: string; revealKey: string }) {
+  const reduced = useReducedMotion();
+  const [count, setCount] = useState(reduced ? text.length : 0);
+
+  useEffect(() => {
+    if (reduced) {
+      setCount(text.length);
+      return;
+    }
+    setCount(0);
+    const stepMs = Math.max(18, Math.min(45, 1400 / Math.max(1, text.length)));
+    let shown = 0;
+    const timer = window.setInterval(() => {
+      shown += 1;
+      setCount(shown);
+      if (shown >= text.length) window.clearInterval(timer);
+    }, stepMs);
+    return () => window.clearInterval(timer);
+  }, [text, revealKey, reduced]);
+
+  const done = count >= text.length;
+  return (
+    <span className="blinktwice-typewriter">
+      <span className="blinktwice-typewriter__ghost" aria-hidden>
+        {text}
+      </span>
+      <span className="blinktwice-typewriter__typed" aria-hidden>
+        {text.slice(0, count)}
+        {!done ? <span className="blinktwice-typewriter__cursor" /> : null}
+      </span>
+      <span className="blinktwice-sr-only">{text}</span>
+    </span>
+  );
 }
 
 function PromptCard({ game }: { game: BlinkTwiceGameState }) {
@@ -67,7 +111,10 @@ function PromptCard({ game }: { game: BlinkTwiceGameState }) {
         Round {game.round} of {game.round_count}
       </Text>
       <Text fontFamily='"Special Elite", "Courier New", Courier, monospace' fontSize={{ base: "lg", md: "xl" }} lineHeight="short">
-        {game.prompt_text ?? "…"}
+        <TypewriterText
+          text={game.prompt_text ?? "…"}
+          revealKey={`${game.round}:${game.prompt_id ?? ""}`}
+        />
       </Text>
       {credit ? (
         <HStack gap="1.5" pt="1">
@@ -110,7 +157,7 @@ function ScoreStrip({
           <Text fontSize="xs" fontWeight="medium" maxW="6rem" truncate>
             {p.display_name}
           </Text>
-          {!exhibition ? (
+          {!exhibition && session.status !== "results" ? (
             <Text fontSize="xs" fontWeight="bold">
               {p.score}
             </Text>
@@ -238,7 +285,7 @@ function ReadingPhase({
       .filter(([, ps]) => ps.board)
       .map(([pid, ps]) => ({ player: byId.get(Number(pid)), tiles: ps.board! }));
     return (
-      <Stack gap="2">
+      <Stack gap="2" key="exhibition-reveal" className="blinktwice-phase-enter">
         <BlinkTwiceCard>
           <Text fontWeight="semibold" fontSize={APP_TEXT_SIZES.body}>
             Both notes
@@ -249,7 +296,13 @@ function ReadingPhase({
         </BlinkTwiceCard>
         <SimpleGrid columns={{ base: 1, sm: 2 }} gap="2">
           {notes.map((r, i) => (
-            <NoteCard key={r.player?.id ?? i} player={r.player} tiles={r.tiles} />
+            <div
+              key={r.player?.id ?? i}
+              className={i % 2 === 0 ? "blinktwice-note-slide-left" : "blinktwice-note-slide-right"}
+              style={{ animationDelay: `${i * 120}ms` }}
+            >
+              <NoteCard player={r.player} tiles={r.tiles} />
+            </div>
           ))}
         </SimpleGrid>
         {iContinued ? (
@@ -273,7 +326,7 @@ function ReadingPhase({
     .map(([pid, ps]) => ({ player: byId.get(Number(pid)), tiles: ps.board! }));
 
   return (
-    <Stack gap="2">
+    <Stack gap="2" key={`reader-${readerId ?? "none"}`} className="blinktwice-reader-enter">
       {yourTurn ? (
         <>
           <BlinkTwiceBanner>📣 Your turn! Read your note aloud to the room.</BlinkTwiceBanner>
@@ -364,7 +417,10 @@ function RankingPhase({
       <BlinkTwiceCard>
         {submitted ? (
           <Text fontSize={APP_TEXT_SIZES.body}>
-            ✅ Rankings in.{" "}
+            <span className="blinktwice-stamp" aria-hidden>
+              ✅
+            </span>{" "}
+            Rankings in.{" "}
             {pending.length > 0 ? `Waiting for ${pending.join(", ")}…` : "Tallying scores…"}
           </Text>
         ) : places > 0 ? (
@@ -398,7 +454,14 @@ function RankingPhase({
               aria-pressed={placeIdx >= 0}
               aria-label={`Note by ${byId.get(pid)?.display_name ?? "player"}${placeIdx >= 0 ? `, ${PLACE_LABELS[placeIdx]} place` : ""}`}
             >
-              {placeIdx >= 0 ? <span className="blinktwice-rank-card__badge">{PLACE_MEDALS[placeIdx]}</span> : null}
+              {placeIdx >= 0 ? (
+                <span
+                  key={`${pid}-${placeIdx}`}
+                  className="blinktwice-rank-card__badge blinktwice-stamp"
+                >
+                  {PLACE_MEDALS[placeIdx]}
+                </span>
+              ) : null}
               <NoteCard player={byId.get(pid)} tiles={tiles} />
             </Box>
           );
@@ -441,25 +504,37 @@ function EndedPhase({
   const exhibition = !!(session.is_exhibition || game.is_exhibition);
   const winner = game.final_scores.find((r) => r.player_id === game.winner_player_id);
   const lifetime = game.your_lifetime;
+  const rows = game.final_scores;
+  const reveal = useFinalStandingsReveal(game, session.state_version, exhibition ? 0 : rows.length);
+  // Reveal from the bottom of the standings upward, so the winner lands last.
+  const hiddenFromTop = exhibition ? 0 : Math.max(0, rows.length - reveal.visibleRows);
+  const winnerRevealed = exhibition || reveal.complete;
   return (
-    <Stack gap="2">
+    <Stack gap="2" className="blinktwice-phase-enter">
       <BlinkTwiceCard textAlign="center" py="3">
         <Heading size="lg">{exhibition ? "Exhibition over" : "Game over"}</Heading>
-        <Text fontSize={APP_TEXT_SIZES.body} color="fg.muted">
+        <Text fontSize={APP_TEXT_SIZES.body} color="fg.muted" minH="1.5em">
           {game.ended_reason === "no_more_prompts"
             ? "We ran out of prompts!"
             : exhibition
               ? "Nice practice round — you can propose new words and prompts now."
-              : winner
-                ? `${winner.display_name} wins!`
-                : game.final_scores.length > 0
-                  ? "It's a tie at the top!"
-                  : ""}
+              : !winnerRevealed
+                ? "\u00a0"
+                : winner
+                  ? `${winner.display_name} wins!`
+                  : game.final_scores.length > 0
+                    ? "It's a tie at the top!"
+                    : ""}
         </Text>
+        {!exhibition && winner && winnerRevealed && game.final_reveal_at ? (
+          <span className="blinktwice-winner-stamp" aria-hidden>
+            Winner
+          </span>
+        ) : null}
       </BlinkTwiceCard>
       <BlinkTwiceCard>
         <Stack gap="2">
-          {game.final_scores.map((row) => (
+          {rows.map((row, index) => (
             <HStack
               key={row.player_id}
               gap="2"
@@ -467,6 +542,17 @@ function EndedPhase({
               py="1"
               borderRadius="2px"
               bg={row.player_id === youId ? "#e4d3a8" : undefined}
+              className={[
+                "blinktwice-final-row",
+                index < hiddenFromTop ? "blinktwice-final-row--hidden" : "blinktwice-final-row--shown",
+                reveal.stampWinner && winnerRevealed && row.player_id === game.winner_player_id && game.final_reveal_at
+                  ? "blinktwice-final-row--winner"
+                  : "",
+                reveal.stampWinner && winnerRevealed && reveal.winnerSettled && row.player_id === game.winner_player_id && game.final_reveal_at
+                  ? "blinktwice-final-row--winner-settled"
+                  : "",
+              ].join(" ")}
+              aria-hidden={index < hiddenFromTop}
             >
               {!exhibition ? (
                 <Text w="2rem" textAlign="center" fontSize="lg">
@@ -579,7 +665,7 @@ export default function BlinkTwicePlayPage() {
     setSession((cur) => (newerOrEqual(next, cur) ? next : cur));
   }, []);
 
-  useBlinkTwiceSessionSync({
+  const { refetch } = useBlinkTwiceSessionSync({
     roomCode,
     playerToken,
     skipRefetchAtVersionRef,
@@ -600,6 +686,33 @@ export default function BlinkTwicePlayPage() {
       }
     },
   });
+
+  const resultsDeadline = session?.status === "results" ? session.state.results_advance_not_before : null;
+  const resultsServerNow = session?.state.server_now;
+  useEffect(() => {
+    if (session?.status !== "results") return;
+    let cancelled = false;
+    let timer = 0;
+    const deadline = resultsDeadline ? new Date(resultsDeadline).getTime() : Date.now();
+    const offset = resultsServerNow ? new Date(resultsServerNow).getTime() - Date.now() : 0;
+    const schedule = (delay: number) => {
+      timer = window.setTimeout(async () => {
+        await refetch();
+        if (cancelled) return;
+        // The server may still be inside the pause if this request arrived early.
+        if (sessionRef.current?.status === "results") schedule(700);
+      }, Math.max(0, delay));
+    };
+    if (Number.isFinite(deadline)) {
+      schedule(deadline - (Date.now() + offset) + 150);
+    } else {
+      schedule(5000);
+    }
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [session?.status, session?.state_version, resultsDeadline, resultsServerNow, refetch]);
 
   useEffect(() => {
     if (socketOpen || !everConnected) {
@@ -729,6 +842,7 @@ export default function BlinkTwicePlayPage() {
 
       <BlinkTwiceError message={error} />
 
+      <div key={`phase-${session.status}`} className="blinktwice-phase-enter">
       {session.status === "compose" ? (
         <>
           {game.last_round && game.last_round.round === game.round - 1 ? (
@@ -776,12 +890,17 @@ export default function BlinkTwicePlayPage() {
         </>
       ) : null}
 
+      {session.status === "results" ? (
+        <BlinkTwiceResultsPhase session={session} youId={you.player_id} byId={byId} />
+      ) : null}
+
       {session.status === "ended" ? (
-        <>
+        <Stack gap="2">
           <EndedPhase session={session} youId={you.player_id} onExit={() => navigate("/blinktwice")} />
           {game.last_round ? <LastRoundCard game={game} byId={byId} /> : null}
-        </>
+        </Stack>
       ) : null}
+      </div>
 
       {inGame && isCreator ? (
         <HostSeatControls

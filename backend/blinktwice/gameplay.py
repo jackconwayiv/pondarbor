@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import copy
+import time
 from collections import Counter
 from datetime import timedelta
 
-from django.db import transaction
+from django.db import OperationalError, transaction
 from django.db.models import F
 from django.utils import timezone
 
@@ -31,7 +33,7 @@ from blinktwice.models import (
 )
 
 Status = BlinkTwiceSession.Status
-IN_GAME_STATUSES = frozenset((Status.COMPOSE, Status.READING, Status.RANKING))
+IN_GAME_STATUSES = frozenset((Status.COMPOSE, Status.READING, Status.RANKING, Status.RESULTS))
 
 ENDED_COMPLETED = "completed"
 ENDED_NO_MORE_PROMPTS = "no_more_prompts"
@@ -272,7 +274,39 @@ def apply_rankings_and_advance(
         session, state, players, award_lifetime_trash=not session.is_exhibition
     )
 
+    # Hold on the round results so every phone can play the score reveal.
+    revealed = timezone.now()
+    state["results_revealed_at"] = revealed.isoformat()
+    state["results_advance_not_before"] = (
+        revealed + timedelta(milliseconds=constants.RESULTS_PAUSE_MS)
+    ).isoformat()
+    session.status = Status.RESULTS
+
+
+def _parse_iso(value) -> object | None:
+    if not value:
+        return None
+    try:
+        return timezone.datetime.fromisoformat(str(value))
+    except ValueError:
+        return None
+
+
+def results_pause_due(session: BlinkTwiceSession, state: dict) -> bool:
+    if session.status != Status.RESULTS:
+        return False
+    deadline = _parse_iso(state.get("results_advance_not_before"))
+    return deadline is None or timezone.now() >= deadline
+
+
+def finish_results_pause(
+    session: BlinkTwiceSession, state: dict, players: list[BlinkTwicePlayer]
+) -> None:
+    """Leave the results pause: next round, or the final standings after the last round."""
+    state.pop("results_advance_not_before", None)
+    round_no = int(state.get("round") or session.current_round or 1)
     if round_no >= int(session.round_count):
+        state["final_reveal_at"] = timezone.now().isoformat()
         end_session(session, state, reason=ENDED_COMPLETED)
         return
 
@@ -280,6 +314,45 @@ def apply_rankings_and_advance(
     session.current_round = round_no + 1
     refill_players(state, [p.id for p in players], session.tiles_per_round)
     begin_round(session, state, players)
+
+
+def advance_results_if_due(session: BlinkTwiceSession) -> bool:
+    """Advance a finished results pause. Ignores disconnects so the table cannot stall."""
+    from blinktwice.realtime import notify_blinktwice_session
+
+    if session.status != Status.RESULTS:
+        return False
+    if not results_pause_due(session, dict(session.state or {})):
+        return False
+    for attempt in range(5):
+        try:
+            with transaction.atomic():
+                locked = BlinkTwiceSession.objects.select_for_update().get(pk=session.pk)
+                if locked.status != Status.RESULTS:
+                    session.refresh_from_db()
+                    return session.status != Status.RESULTS
+                state = copy.deepcopy(locked.state or {})
+                if not results_pause_due(locked, state):
+                    return False
+                finish_results_pause(locked, state, ordered_players(locked))
+                if locked.status != Status.ENDED:
+                    commit_session(locked, state)
+                code = locked.short_code
+                version = locked.state_version
+            break
+        except OperationalError as exc:
+            # SQLite can refuse a write upgrade while another request advances the same pause.
+            if "locked" not in str(exc).lower():
+                raise
+            session.refresh_from_db()
+            if session.status != Status.RESULTS:
+                return True
+            if attempt == 4:
+                return False
+            time.sleep(0.05 * (attempt + 1))
+    session.refresh_from_db()
+    transaction.on_commit(lambda: notify_blinktwice_session(code, state_version=version))
+    return True
 
 
 def _discard_round_holdings(
@@ -494,7 +567,7 @@ def public_state(session: BlinkTwiceSession, players: list[BlinkTwicePlayer]) ->
     exhibition_reveal = bool(
         session.is_exhibition and status == Status.READING and state.get("exhibition_reveal")
     )
-    reveal_all = status == Status.RANKING or exhibition_reveal
+    reveal_all = status in (Status.RANKING, Status.RESULTS) or exhibition_reveal
     players_out: dict[str, dict] = {}
     for p in players:
         ps = (state.get("players") or {}).get(str(p.id)) or {}
@@ -534,6 +607,12 @@ def public_state(session: BlinkTwiceSession, players: list[BlinkTwicePlayer]) ->
         "ended_reason": session.ended_reason or state.get("ended_reason") or "",
         "host_player_id": state.get("host_player_id"),
         "prompts_skipped": int(state.get("prompts_skipped") or 0),
+        "results_revealed_at": state.get("results_revealed_at") if status == Status.RESULTS else None,
+        "results_advance_not_before": (
+            state.get("results_advance_not_before") if status == Status.RESULTS else None
+        ),
+        "final_reveal_at": state.get("final_reveal_at") if status == Status.ENDED else None,
+        "server_now": timezone.now().isoformat(),
     }
 
 

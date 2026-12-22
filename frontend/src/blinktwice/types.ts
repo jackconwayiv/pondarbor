@@ -1,4 +1,4 @@
-export type BlinkTwiceStatus = "lobby" | "compose" | "reading" | "ranking" | "ended";
+export type BlinkTwiceStatus = "lobby" | "compose" | "reading" | "ranking" | "results" | "ended";
 
 export type BlinkTwiceCategory = "glue" | "verb" | "noun" | "adjective";
 
@@ -126,6 +126,14 @@ export type BlinkTwiceGameState = {
   ended_reason: string;
   host_player_id: number | null;
   prompts_skipped: number;
+  /** ISO time the round results became visible; drives the score reveal animation. */
+  results_revealed_at?: string | null;
+  /** ISO time the server leaves the results pause. */
+  results_advance_not_before?: string | null;
+  /** ISO time the final standings appeared after the last round's results pause. */
+  final_reveal_at?: string | null;
+  /** Server clock when this state was serialized, for animation timing. */
+  server_now?: string | null;
   /** Present on hand / action responses (player token sent). */
   you?: BlinkTwiceYouState;
   /** Present on ended hand views for logged-in seats. */

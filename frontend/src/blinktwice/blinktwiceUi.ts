@@ -28,7 +28,7 @@ export function sanitizeRoomCodeInput(raw: string): string {
 }
 
 export function isInGameStatus(status: BlinkTwiceStatus): boolean {
-  return status === "compose" || status === "reading" || status === "ranking";
+  return status === "compose" || status === "reading" || status === "ranking" || status === "results";
 }
 
 export function clampBoardCoord(value: number): number {

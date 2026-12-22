@@ -135,17 +135,18 @@ export default function OnesEnoughPlayPage() {
     <OnesEnoughCard>
       <HStack justify="space-between" align="flex-start" gap="2">
         <Stack gap="0" flex="1" minW={0}>
-          <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
+          <Text className="onesenough-label" fontSize={APP_TEXT_SIZES.helper}>
             Round {state.round} / {state.round_count} · Team {scoreLine}
             {exhibition ? " · Exhibition" : ""}
           </Text>
-          <Heading as="h1" size="md">
+          <Heading as="h1" className="onesenough-title">
             {status === "ended"
               ? "Game over"
               : `Guesser: ${playerName(session, state.guesser_player_id)}`}
           </Heading>
         </Stack>
         <PondButton
+          className="onesenough-help"
           size="sm"
           variant="outline"
           aria-label="Clue rules help"
@@ -176,12 +177,12 @@ export default function OnesEnoughPlayPage() {
       body = (
         <OnesEnoughCard>
           <Stack gap="3">
-            <Text fontSize={APP_TEXT_SIZES.body} fontWeight="semibold">
-              {MARQUEE_PREFIX}
-            </Text>
-            <Text fontSize="xl" fontWeight="bold">
-              {you.marquee_text || state.marquee_text || "…"}
-            </Text>
+            <Box className="onesenough-marquee">
+              <Text className="onesenough-marquee__prefix">{MARQUEE_PREFIX}</Text>
+              <Text className="onesenough-marquee__text">
+                {you.marquee_text || state.marquee_text || "…"}
+              </Text>
+            </Box>
             <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
               Waiting for clues…
             </Text>
@@ -192,21 +193,27 @@ export default function OnesEnoughPlayPage() {
       body = (
         <OnesEnoughCard>
           <Stack gap="3">
-            <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
-              Secret word
-            </Text>
-            <Text fontSize="2xl" fontWeight="bold">
-              {you.secret_word}
-            </Text>
-            <Text fontSize={APP_TEXT_SIZES.helper}>
+            <Box className="onesenough-secret">
+              <Text as="span" className="onesenough-secret__label">
+                Secret word
+              </Text>
+              <Text as="span" className="onesenough-secret__word">
+                {you.secret_word}
+              </Text>
+            </Box>
+            <Text className="onesenough-label" fontSize={APP_TEXT_SIZES.helper}>
               Submit {you.clues_required} clue{you.clues_required === 1 ? "" : "s"} (
               {you.my_clues.length}/{you.clues_required})
             </Text>
-            {you.my_clues.map((c) => (
-              <Text key={c.clue_id} fontSize={APP_TEXT_SIZES.body}>
-                ✓ {c.text}
-              </Text>
-            ))}
+            {you.my_clues.length ? (
+              <HStack gap="3" flexWrap="wrap">
+                {you.my_clues.map((c) => (
+                  <Box key={c.clue_id} className="onesenough-domino onesenough-domino--submitted">
+                    <Text className="onesenough-domino__text">{c.text}</Text>
+                  </Box>
+                ))}
+              </HStack>
+            ) : null}
             {you.can_submit_clue ? (
               <HStack gap="2" align="flex-end">
                 <Stack gap="1" flex="1">
@@ -247,12 +254,10 @@ export default function OnesEnoughPlayPage() {
       body = (
         <OnesEnoughCard>
           <Stack gap="2">
-            <Text fontSize={APP_TEXT_SIZES.body} fontWeight="semibold">
-              {MARQUEE_PREFIX}
-            </Text>
-            <Text fontSize="xl" fontWeight="bold">
-              {you.marquee_text || "…"}
-            </Text>
+            <Box className="onesenough-marquee">
+              <Text className="onesenough-marquee__prefix">{MARQUEE_PREFIX}</Text>
+              <Text className="onesenough-marquee__text">{you.marquee_text || "…"}</Text>
+            </Box>
             <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
               Clues are being checked…
             </Text>
@@ -266,28 +271,30 @@ export default function OnesEnoughPlayPage() {
             <Text fontSize={APP_TEXT_SIZES.body}>
               Cancel identical or invalid clues. Confirm when you&apos;re happy with the board.
             </Text>
-            <Stack gap="2">
+            <Stack gap="3">
               {you.comparing_clues.map((c) => {
                 const author = playerName(session, c.player_id);
                 return (
                   <HStack
                     key={c.clue_id}
+                    className={`onesenough-domino${c.cancelled ? " onesenough-domino--cancelled" : ""}`}
                     justify="space-between"
                     gap="2"
-                    px="2"
-                    py="2"
-                    borderWidth="1px"
-                    borderRadius="md"
-                    borderColor={c.cancelled ? "nautical.solid" : "border"}
-                    opacity={c.cancelled ? 0.7 : 1}
                   >
                     <Stack gap="0" flex="1" minW={0}>
-                      <Text fontWeight="semibold" truncate>
-                        {c.text}
-                      </Text>
-                      <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
+                      <Text className="onesenough-domino__text">{c.text}</Text>
+                      <Text className="onesenough-domino__meta">
                         {author}
-                        {c.auto_duplicate ? " · identical" : ""}
+                        {c.auto_duplicate ? (
+                          <Text as="span" className="onesenough-tag">
+                            identical
+                          </Text>
+                        ) : null}
+                        {c.cancelled ? (
+                          <Text as="span" className="onesenough-tag">
+                            cancelled
+                          </Text>
+                        ) : null}
                       </Text>
                     </Stack>
                     <Switch.Root
@@ -309,7 +316,7 @@ export default function OnesEnoughPlayPage() {
                 );
               })}
             </Stack>
-            <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
+            <Text className="onesenough-confirmed" fontSize={APP_TEXT_SIZES.helper}>
               Confirmed:{" "}
               {state.confirmed_player_ids
                 .map((id) => playerName(session, id))
@@ -342,20 +349,13 @@ export default function OnesEnoughPlayPage() {
       body = (
         <OnesEnoughCard>
           <Stack gap="3">
-            <Text fontSize={APP_TEXT_SIZES.body}>Your clues (say one guess aloud):</Text>
-            <SimpleGrid columns={2} gap="2">
+            <Text className="onesenough-label" fontSize={APP_TEXT_SIZES.body}>
+              Your clues (say one guess aloud):
+            </Text>
+            <SimpleGrid className="onesenough-clue-grid" columns={2} gap="3" pr="1" pb="1">
               {you.remaining_clues.map((c) => (
-                <Box
-                  key={c.clue_id}
-                  px="3"
-                  py="3"
-                  borderWidth="1px"
-                  borderRadius="lg"
-                  textAlign="center"
-                  fontWeight="bold"
-                  fontSize="lg"
-                >
-                  {c.text}
+                <Box key={c.clue_id} className="onesenough-domino">
+                  <Text className="onesenough-domino__text">{c.text}</Text>
                 </Box>
               ))}
             </SimpleGrid>
@@ -378,33 +378,43 @@ export default function OnesEnoughPlayPage() {
       body = (
         <OnesEnoughCard>
           <Stack gap="4" align="center">
-            <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
-              Secret word
+            <Box className="onesenough-secret" alignSelf="stretch">
+              <Text as="span" className="onesenough-secret__label">
+                Secret word
+              </Text>
+              <Text as="span" className="onesenough-secret__word">
+                {you.secret_word}
+              </Text>
+            </Box>
+            <Text className="onesenough-section-title" fontSize={APP_TEXT_SIZES.body}>
+              Was the guess correct?
             </Text>
-            <Text fontSize="2xl" fontWeight="bold">
-              {you.secret_word}
-            </Text>
-            <Text fontSize={APP_TEXT_SIZES.body}>Was the guess correct?</Text>
             <HStack gap="4">
               <PondButton
+                className={`onesenough-vote onesenough-vote--yes${you.my_vote === "yes" ? " onesenough-vote--chosen" : ""}`}
                 size="lg"
-                colorPalette="green"
                 disabled={!you.can_vote || busy}
-                variant={you.my_vote === "yes" ? "solid" : "outline"}
+                aria-pressed={you.my_vote === "yes"}
                 onClick={() => void act({ type: "vote_guess", vote: "yes" })}
                 aria-label="Yes"
               >
-                ✓ Yes
+                <Text as="span" className="onesenough-vote__mark" aria-hidden>
+                  ✓
+                </Text>
+                Yes
               </PondButton>
               <PondButton
+                className={`onesenough-vote onesenough-vote--no${you.my_vote === "no" ? " onesenough-vote--chosen" : ""}`}
                 size="lg"
-                colorPalette="red"
                 disabled={!you.can_vote || busy}
-                variant={you.my_vote === "no" ? "solid" : "outline"}
+                aria-pressed={you.my_vote === "no"}
                 onClick={() => void act({ type: "vote_guess", vote: "no" })}
                 aria-label="No"
               >
-                ✕ No
+                <Text as="span" className="onesenough-vote__mark" aria-hidden>
+                  ✕
+                </Text>
+                No
               </PondButton>
             </HStack>
             <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
@@ -426,6 +436,7 @@ export default function OnesEnoughPlayPage() {
       <OnesEnoughCard>
         <Stack gap="3">
           <OnesEnoughBanner
+            outcome
             tone={
               last?.outcome === "success"
                 ? "success"
@@ -437,11 +448,20 @@ export default function OnesEnoughPlayPage() {
             {outcomeLabel(last?.outcome ?? state.round_outcome)}
           </OnesEnoughBanner>
           {last?.secret_word ? (
-            <Text fontSize={APP_TEXT_SIZES.body}>
-              Word was <b>{last.secret_word}</b>
-            </Text>
+            <Box className="onesenough-secret">
+              <Text as="span" className="onesenough-secret__label">
+                Word was
+              </Text>
+              <Text as="span" className="onesenough-secret__word">
+                {last.secret_word}
+              </Text>
+            </Box>
           ) : null}
-          <Text fontSize={APP_TEXT_SIZES.body}>Team score: {scoreLine}</Text>
+          <Box className="onesenough-score">
+            <Text as="span" className="onesenough-score__value">
+              {scoreLine}
+            </Text>
+          </Box>
           {you?.can_advance ? (
             <PondButton disabled={busy} onClick={() => void act({ type: "next_round" })}>
               {you.advance_label}
@@ -462,20 +482,33 @@ export default function OnesEnoughPlayPage() {
       <Stack gap="3">
         <OnesEnoughCard>
           <Stack gap="2">
-            <Heading size="md">Final score</Heading>
-            <Text fontSize="2xl" fontWeight="bold">
-              {final
-                ? formatTeamScore(final.points, final.rounds)
-                : scoreLine}
-            </Text>
+            <Heading as="h2" size="md">
+              Final score
+            </Heading>
+            <Box className={`onesenough-score${final?.perfect ? " onesenough-score--perfect" : ""}`}>
+              <Text as="span" className="onesenough-score__value">
+                {final ? formatTeamScore(final.points, final.rounds) : scoreLine}
+              </Text>
+            </Box>
             {final?.perfect ? (
-              <OnesEnoughBanner tone="success">Perfect game!</OnesEnoughBanner>
+              <OnesEnoughBanner tone="success" outcome>
+                Perfect game!
+              </OnesEnoughBanner>
             ) : null}
-            <SimpleGrid columns={2} gap="2" pt="2">
-              {session.players.map((p) => (
-                <HStack key={p.id} gap="2">
+            <SimpleGrid columns={2} gap="3" pt="2" pr="1">
+              {session.players.map((p, index) => (
+                <HStack
+                  key={p.id}
+                  className={`onesenough-seat${index % 4 === 1 || index % 4 === 2 ? " onesenough-seat--dark" : ""}`}
+                  gap="2"
+                  px="2"
+                  py="2"
+                  minW={0}
+                >
                   <OnesEnoughAvatar player={p} />
-                  <Text fontSize={APP_TEXT_SIZES.body}>{p.display_name}</Text>
+                  <Text fontSize={APP_TEXT_SIZES.body} truncate>
+                    {p.display_name}
+                  </Text>
                 </HStack>
               ))}
             </SimpleGrid>
@@ -486,7 +519,7 @@ export default function OnesEnoughPlayPage() {
         </OnesEnoughCard>
         {state.your_lifetime ? (
           <OnesEnoughCard>
-            <Text fontWeight="semibold" mb="2">
+            <Text className="onesenough-section-title" mb="2">
               Your lifetime
             </Text>
             <OnesEnoughLifetimeStatsPanel />

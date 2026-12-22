@@ -20,11 +20,11 @@ function StatRow({ label, value }: { label: string; value: string | number }) {
 function SectionHeading({ children }: { children: string }) {
   return (
     <Text
+      className="onesenough-label"
       fontSize={APP_TEXT_SIZES.helper}
       fontWeight="bold"
       letterSpacing="0.12em"
       textTransform="uppercase"
-      color="fg.muted"
     >
       {children}
     </Text>

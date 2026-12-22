@@ -118,8 +118,8 @@ export default function OnesEnoughLobbyPage() {
       <OnesEnoughCard>
         <HStack justify="space-between" align="flex-start" gap="2">
           <Stack gap="1" flex="1" minW={0}>
-            <Heading as="h1" size="lg">
-              1️⃣ One&apos;s Enough lobby
+            <Heading as="h1" className="onesenough-title">
+              One&apos;s Enough lobby
             </Heading>
             <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
               Share the code. Everyone plays on their own phone.
@@ -155,15 +155,19 @@ export default function OnesEnoughLobbyPage() {
           </Text>
         ) : null}
         <SimpleGrid columns={2} gap="2">
-          {players.map((p) => (
+          {players.map((p, index) => (
             <HStack
               key={p.id}
+              className={[
+                "onesenough-seat",
+                index % 4 === 1 || index % 4 === 2 ? "onesenough-seat--dark" : "",
+                p.id === youId ? "onesenough-seat--you" : "",
+              ]
+                .filter(Boolean)
+                .join(" ")}
               gap="2"
               px="2"
               py="2"
-              borderWidth="1px"
-              borderColor={p.id === youId ? "lilypad.solid" : "border"}
-              borderRadius="md"
               minW={0}
             >
               <OnesEnoughAvatar player={p} />
@@ -197,13 +201,9 @@ export default function OnesEnoughLobbyPage() {
           {Array.from({ length: Math.max(0, maxPlayers - players.length) }, (_, i) => (
             <Box
               key={`open-${i}`}
+              className="onesenough-seat onesenough-seat--open"
               px="2"
               py="2"
-              borderWidth="1px"
-              borderStyle="dashed"
-              borderColor="border"
-              borderRadius="md"
-              color="fg.muted"
               fontSize={APP_TEXT_SIZES.helper}
             >
               Open seat

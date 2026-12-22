@@ -64,7 +64,7 @@ export default function OnesEnoughProposePanel() {
           <>
             {" "}
             in the category of{" "}
-            <Text as="span" fontWeight="semibold">
+            <Text as="span" className="onesenough-section-title">
               {pair.a.label} {pair.b.label}
             </Text>
           </>

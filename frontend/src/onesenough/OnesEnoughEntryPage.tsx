@@ -28,6 +28,7 @@ import { OnesEnoughError } from "./OnesEnoughBits";
 import OnesEnoughLifetimeStatsPanel from "./OnesEnoughLifetimeStatsPanel";
 import OnesEnoughProposePanel from "./OnesEnoughProposePanel";
 import { sanitizeDisplayNameInput, sanitizeRoomCodeInput } from "./onesenoughUi";
+import "./onesenough.css";
 import type {
   OnesEnoughMySessionRow,
   OnesEnoughMySessionsResponse,
@@ -271,7 +272,7 @@ export default function OnesEnoughEntryPage() {
 
   const nameField = (
     <Stack gap="1">
-      <Text fontSize={APP_TEXT_SIZES.label} fontWeight="medium">
+      <Text className="onesenough-label" fontSize={APP_TEXT_SIZES.label} fontWeight="medium">
         Your name
       </Text>
       <Input
@@ -296,7 +297,7 @@ export default function OnesEnoughEntryPage() {
         borderBottomWidth="1px"
         borderColor="border"
       >
-        <Text fontFamily="mono" fontWeight="bold">
+        <Text className="onesenough-code-inline" fontWeight="bold">
           {row.short_code}
         </Text>
         <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
@@ -306,9 +307,7 @@ export default function OnesEnoughEntryPage() {
           {row.player_names.join(", ") || "—"}
         </Text>
         {ended ? (
-          <Badge bg="yellow.200" color="black">
-            Completed
-          </Badge>
+          <Badge className="onesenough-badge">Completed</Badge>
         ) : (
           <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
             {statusLabel(row.status, row.current_round, row.round_count)}
@@ -332,7 +331,7 @@ export default function OnesEnoughEntryPage() {
     if (rows.length === 0) return null;
     return (
       <Stack gap="0">
-        <Text fontWeight="bold" fontSize={APP_TEXT_SIZES.body}>
+        <Text className="onesenough-section-title" fontSize={APP_TEXT_SIZES.body}>
           {title}
         </Text>
         {rows.map(renderRow)}
@@ -344,18 +343,23 @@ export default function OnesEnoughEntryPage() {
     !!mine && mine.open_lobby.length + mine.in_progress.length + mine.completed.length === 0;
 
   return (
-    <Stack flex="1" minH="full" gap="0" {...fullBleedStackProps}>
-      <Box flex="1" bg="bg" px={0} py="2">
-        <Box {...APP_SHELL_TRAY_PROPS} maxW="3xl">
+    <Stack flex="1" minH="full" gap="0" className="onesenough-court" {...fullBleedStackProps}>
+      <Box
+        flex="1"
+        className="onesenough-court__canvas"
+        px={{ base: "6px", md: "10px" }}
+        py={{ base: "6px", md: "10px" }}
+      >
+        <Box {...APP_SHELL_TRAY_PROPS} className="onesenough-court__tray" maxW="3xl">
           <Tabs.Root value={tab} onValueChange={(d) => setTab(d.value as EntryTab)} variant="plain">
-            <Stack gap="2" px="2" pt="2" pb="2">
-              <Box {...PANEL_ENTRY_CARD_PROPS}>
+            <Stack gap="3" px="3" pt="3" pb="3">
+              <Box {...PANEL_ENTRY_CARD_PROPS} className="onesenough-intro">
                 <HStack justify="space-between" align="flex-start" gap="2" flexWrap="wrap">
-                  <Stack gap="1" flex="1" minW="14rem">
-                    <Heading as="h1" size={{ base: "lg", md: "xl" }}>
-                      1️⃣ One&apos;s Enough
+                  <Stack gap="2" flex="1" minW="14rem">
+                    <Heading as="h1" className="onesenough-title">
+                      One&apos;s Enough
                     </Heading>
-                    <Text fontSize={APP_TEXT_SIZES.body} lineHeight="tall">
+                    <Text className="onesenough-editorial" fontSize={APP_TEXT_SIZES.body} lineHeight="tall">
                       A cooperative one-word clue party game for 3–8 phones (or 2 in exhibition
                       mode). Clue givers write single-word clues for a secret word; cancel
                       duplicates; the guesser gets one spoken try. Team score is remembered as a %.
@@ -371,14 +375,11 @@ export default function OnesEnoughEntryPage() {
               {resumeTargets.map((t) => (
                 <HStack
                   key={t.short_code}
+                  className="onesenough-resume"
                   justify="space-between"
                   gap="2"
                   px="3"
                   py="2"
-                  borderRadius="lg"
-                  bg="lilypad.subtle"
-                  borderWidth="1px"
-                  borderColor="lilypad.solid"
                 >
                   <Text fontSize={APP_TEXT_SIZES.body}>
                     Resume <b>{t.short_code}</b> · {t.label}
@@ -417,11 +418,12 @@ export default function OnesEnoughEntryPage() {
             <Tabs.Content value="join" p="2">
               <Stack gap="3">
                 <Stack gap="1">
-                  <Text fontSize={APP_TEXT_SIZES.label} fontWeight="medium">
+                  <Text className="onesenough-label" fontSize={APP_TEXT_SIZES.label} fontWeight="medium">
                     Room code
                   </Text>
                   <Input
                     {...PANEL_FIELD_PROPS}
+                    className="onesenough-code-input"
                     value={joinCode}
                     placeholder="4-letter code"
                     autoCapitalize="characters"
@@ -523,7 +525,7 @@ export default function OnesEnoughEntryPage() {
 
             {canPropose && isMobile ? (
               <Box px="2" pb="2">
-                <Box {...PANEL_ENTRY_CARD_PROPS}>
+                <Box {...PANEL_ENTRY_CARD_PROPS} className="onesenough-card">
                   <Collapsible.Root open={proposeOpen} onOpenChange={(d) => setProposeOpen(d.open)}>
                     <Collapsible.Trigger asChild>
                       <HStack as="button" w="full" gap="2" textAlign="left" cursor="pointer">

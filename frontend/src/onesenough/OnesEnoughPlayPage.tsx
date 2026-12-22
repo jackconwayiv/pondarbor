@@ -29,6 +29,7 @@ import {
   OnesEnoughError,
   OnesEnoughShell,
 } from "./OnesEnoughBits";
+import OnesEnoughAnimatedScore from "./OnesEnoughAnimatedScore";
 import OnesEnoughLifetimeStatsPanel from "./OnesEnoughLifetimeStatsPanel";
 import {
   CLUE_RULES_HELP,
@@ -318,9 +319,17 @@ export default function OnesEnoughPlayPage() {
             </Stack>
             <Text className="onesenough-confirmed" fontSize={APP_TEXT_SIZES.helper}>
               Confirmed:{" "}
-              {state.confirmed_player_ids
-                .map((id) => playerName(session, id))
-                .join(", ") || "nobody yet"}
+              {state.confirmed_player_ids.length
+                ? state.confirmed_player_ids.map((id, index) => (
+                    <Text as="span" key={id} className="onesenough-confirmed__name">
+                      {index > 0 ? ", " : ""}
+                      <Text as="span" className="onesenough-confirmed__mark" aria-hidden>
+                        ◆
+                      </Text>{" "}
+                      {playerName(session, id)}
+                    </Text>
+                  ))
+                : "nobody yet"}
             </Text>
             <HStack gap="2">
               {you.can_confirm ? (
@@ -367,7 +376,12 @@ export default function OnesEnoughPlayPage() {
             >
               Skip
             </PondButton>
-            <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
+            <Text
+              key={`votes-${state.guess_yes}-${state.guess_no}`}
+              className="onesenough-vote-count"
+              fontSize={APP_TEXT_SIZES.helper}
+              color="fg.muted"
+            >
               Waiting for Yes/No votes ({state.guess_yes} yes · {state.guess_no} no — locks at{" "}
               {state.vote_lock_threshold})
             </Text>
@@ -417,7 +431,12 @@ export default function OnesEnoughPlayPage() {
                 No
               </PondButton>
             </HStack>
-            <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
+            <Text
+              key={`votes-${state.guess_yes}-${state.guess_no}`}
+              className="onesenough-vote-count"
+              fontSize={APP_TEXT_SIZES.helper}
+              color="fg.muted"
+            >
               {state.guess_yes} yes · {state.guess_no} no (locks at {state.vote_lock_threshold})
             </Text>
           </Stack>
@@ -445,7 +464,10 @@ export default function OnesEnoughPlayPage() {
                   : "info"
             }
           >
-            {outcomeLabel(last?.outcome ?? state.round_outcome)}
+            <OutcomeWithDelta
+              label={outcomeLabel(last?.outcome ?? state.round_outcome)}
+              delta={last?.delta}
+            />
           </OnesEnoughBanner>
           {last?.secret_word ? (
             <Box className="onesenough-secret">
@@ -457,11 +479,13 @@ export default function OnesEnoughPlayPage() {
               </Text>
             </Box>
           ) : null}
-          <Box className="onesenough-score">
-            <Text as="span" className="onesenough-score__value">
-              {scoreLine}
-            </Text>
-          </Box>
+          <OnesEnoughAnimatedScore
+            key={`result-${state.round}`}
+            points={state.team_points}
+            rounds={state.round_count || 1}
+            from={state.team_points - (last?.delta ?? 0)}
+            delayMs={450}
+          />
           {you?.can_advance ? (
             <PondButton disabled={busy} onClick={() => void act({ type: "next_round" })}>
               {you.advance_label}
@@ -485,11 +509,14 @@ export default function OnesEnoughPlayPage() {
             <Heading as="h2" size="md">
               Final score
             </Heading>
-            <Box className={`onesenough-score${final?.perfect ? " onesenough-score--perfect" : ""}`}>
-              <Text as="span" className="onesenough-score__value">
-                {final ? formatTeamScore(final.points, final.rounds) : scoreLine}
-              </Text>
-            </Box>
+            <OnesEnoughAnimatedScore
+              key="final"
+              points={final ? final.points : state.team_points}
+              rounds={final ? final.rounds : state.round_count || 1}
+              from={0}
+              delayMs={250}
+              perfect={!!final?.perfect}
+            />
             {final?.perfect ? (
               <OnesEnoughBanner tone="success" outcome>
                 Perfect game!
@@ -532,8 +559,28 @@ export default function OnesEnoughPlayPage() {
   return (
     <OnesEnoughShell>
       {header}
-      {body}
+      <Box
+        key={`${status}-${state.round}-${you?.role ?? ""}`}
+        className="onesenough-phase"
+      >
+        {body}
+      </Box>
       <OnesEnoughError message={error} />
     </OnesEnoughShell>
+  );
+}
+
+function OutcomeWithDelta({ label, delta }: { label: string; delta: number | undefined }) {
+  const match = label.match(/^(.*?)([+−-]\d+)$/);
+  if (!match) return <>{label}</>;
+  const suffix =
+    delta == null ? match[2] : delta > 0 ? `+${delta}` : delta < 0 ? `−${Math.abs(delta)}` : "+0";
+  return (
+    <>
+      {match[1]}
+      <Text as="span" className="onesenough-delta">
+        {suffix}
+      </Text>
+    </>
   );
 }

@@ -1133,8 +1133,309 @@
   text-underline-offset: 3px;
 }
 
+/* Motion */
+
+.onesenough-court::before {
+  content: "";
+  position: absolute;
+  inset: -20%;
+  z-index: -1;
+  pointer-events: none;
+  background-image: linear-gradient(
+    118deg,
+    transparent 0 8%,
+    rgba(255, 255, 255, 0.1) 8% 10%,
+    transparent 10% 22%,
+    rgba(255, 255, 255, 0.07) 22% 27%,
+    transparent 27% 100%
+  );
+  animation: oe-beam-drift 28s ease-in-out infinite alternate;
+}
+
+@keyframes oe-beam-drift {
+  from {
+    transform: translate3d(-4%, -2%, 0);
+  }
+  to {
+    transform: translate3d(5%, 3%, 0);
+  }
+}
+
+.onesenough-court .onesenough-phase {
+  animation: oe-phase-in 0.38s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes oe-phase-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.onesenough-court button.chakra-button,
+.onesenough-court a.chakra-button {
+  transition:
+    background 0.15s ease,
+    color 0.15s ease,
+    border-color 0.15s ease,
+    transform 0.12s ease,
+    box-shadow 0.12s ease;
+}
+
+/* Dominoes tip into place, one after another. */
+.onesenough-court .onesenough-domino {
+  transform-origin: 50% 100%;
+  animation: oe-domino-in 0.42s cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+  transition:
+    background-color 0.28s ease,
+    color 0.28s ease;
+  perspective: 600px;
+}
+
+.onesenough-court .onesenough-domino:nth-child(1) { animation-delay: 0.04s; }
+.onesenough-court .onesenough-domino:nth-child(2) { animation-delay: 0.12s; }
+.onesenough-court .onesenough-domino:nth-child(3) { animation-delay: 0.2s; }
+.onesenough-court .onesenough-domino:nth-child(4) { animation-delay: 0.28s; }
+.onesenough-court .onesenough-domino:nth-child(5) { animation-delay: 0.36s; }
+.onesenough-court .onesenough-domino:nth-child(6) { animation-delay: 0.44s; }
+.onesenough-court .onesenough-domino:nth-child(7) { animation-delay: 0.52s; }
+.onesenough-court .onesenough-domino:nth-child(n + 8) { animation-delay: 0.6s; }
+
+@keyframes oe-domino-in {
+  from {
+    opacity: 0;
+    transform: perspective(600px) rotateX(-70deg) translateY(8px);
+  }
+  60% {
+    opacity: 1;
+    transform: perspective(600px) rotateX(8deg);
+  }
+  to {
+    opacity: 1;
+    transform: perspective(600px) rotateX(0deg) translateY(0);
+  }
+}
+
+.onesenough-court .onesenough-domino--submitted {
+  animation-name: oe-pop-in;
+  animation-duration: 0.36s;
+  animation-timing-function: cubic-bezier(0.2, 0.9, 0.3, 1.4);
+}
+
+@keyframes oe-pop-in {
+  from {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+  70% {
+    transform: scale(1.06);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* Cancelled clue flips to black and the strike draws across the word. */
+.onesenough-court .onesenough-domino--cancelled {
+  animation: oe-cancel-flip 0.45s ease-in-out both;
+}
+
+@keyframes oe-cancel-flip {
+  from {
+    transform: perspective(700px) rotateX(0deg);
+  }
+  50% {
+    transform: perspective(700px) rotateX(90deg);
+  }
+  to {
+    transform: perspective(700px) rotateX(0deg);
+  }
+}
+
+.onesenough-court .onesenough-domino--cancelled .onesenough-domino__text {
+  position: relative;
+  display: inline-block;
+  align-self: flex-start;
+  width: fit-content;
+  max-width: 100%;
+  text-decoration: none;
+}
+
+.onesenough-court .onesenough-domino--cancelled .onesenough-domino__text::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 52%;
+  height: 3px;
+  background: #fff;
+  transform-origin: left center;
+  animation: oe-strike 0.3s ease-out 0.22s both;
+}
+
+@keyframes oe-strike {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+/* Secret word wipes in from the left. */
+.onesenough-court .onesenough-secret__word {
+  animation: oe-wipe 0.55s cubic-bezier(0.65, 0, 0.35, 1) 0.12s both;
+}
+
+@keyframes oe-wipe {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+/* Waiting marquee beams drift. */
+.onesenough-court .onesenough-marquee {
+  background-size: 220% 100%;
+  animation: oe-marquee-beams 9s ease-in-out infinite alternate;
+}
+
+@keyframes oe-marquee-beams {
+  from {
+    background-position: 0% 0;
+  }
+  to {
+    background-position: 100% 0;
+  }
+}
+
+/* Votes */
+.onesenough-court button.chakra-button.onesenough-vote--chosen {
+  animation: oe-vote-press 0.28s ease-out;
+}
+
+@keyframes oe-vote-press {
+  0% {
+    transform: translate(0, 0);
+  }
+  45% {
+    transform: translate(4px, 4px) scale(0.96);
+    box-shadow: 1px 1px 0 #000;
+  }
+  100% {
+    transform: translate(0, 0);
+  }
+}
+
+.onesenough-court .onesenough-vote-count {
+  animation: oe-tick 0.35s ease-out both;
+}
+
+@keyframes oe-tick {
+  from {
+    transform: translateY(-0.35em);
+    opacity: 0.35;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.onesenough-court .onesenough-confirmed__mark {
+  display: inline-block;
+  animation: oe-pop-in 0.32s cubic-bezier(0.2, 0.9, 0.3, 1.4) both;
+}
+
+/* Round result */
+.onesenough-court .onesenough-banner--outcome {
+  animation: oe-drop-in 0.4s cubic-bezier(0.2, 0.9, 0.3, 1.15) both;
+}
+
+@keyframes oe-drop-in {
+  from {
+    opacity: 0;
+    transform: translateY(-18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.onesenough-court .onesenough-delta {
+  display: inline-block;
+  margin-left: 0.15em;
+  animation: oe-delta-in 0.45s ease-out 0.3s both;
+}
+
+@keyframes oe-delta-in {
+  from {
+    opacity: 0;
+    transform: translateY(-0.75em);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.onesenough-court .onesenough-score--perfect {
+  overflow: hidden;
+  background: #fff;
+}
+
+.onesenough-court .onesenough-score__sunburst {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 180%;
+  aspect-ratio: 1;
+  margin-left: -90%;
+  margin-top: -90%;
+  background: repeating-conic-gradient(from 0deg, #fff 0deg 10deg, #ececec 10deg 20deg);
+  animation: oe-sunburst 24s linear infinite;
+  pointer-events: none;
+}
+
+@keyframes oe-sunburst {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .onesenough-court button.chakra-button:active:not(:disabled) {
     transform: none;
+  }
+
+  .onesenough-court::before,
+  .onesenough-court .onesenough-phase,
+  .onesenough-court .onesenough-domino,
+  .onesenough-court .onesenough-domino--submitted,
+  .onesenough-court .onesenough-domino--cancelled,
+  .onesenough-court .onesenough-domino--cancelled .onesenough-domino__text::after,
+  .onesenough-court .onesenough-secret__word,
+  .onesenough-court .onesenough-marquee,
+  .onesenough-court button.chakra-button.onesenough-vote--chosen,
+  .onesenough-court .onesenough-vote-count,
+  .onesenough-court .onesenough-confirmed__mark,
+  .onesenough-court .onesenough-banner--outcome,
+  .onesenough-court .onesenough-delta,
+  .onesenough-court .onesenough-score__sunburst {
+    animation: none !important;
+  }
+
+  .onesenough-court button.chakra-button,
+  .onesenough-court a.chakra-button,
+  .onesenough-court .onesenough-domino {
+    transition: none !important;
   }
 }

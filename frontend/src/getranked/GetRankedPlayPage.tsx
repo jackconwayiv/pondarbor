@@ -1,5 +1,5 @@
 import { Box, Collapsible, Heading, HStack, Stack, Text } from "@chakra-ui/react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useNavigate, useParams } from "react-router";
 
 import PondButton from "../PondButton";
@@ -30,6 +30,16 @@ import {
   playerName,
   sameOrder,
 } from "./getrankedUi";
+import { GetRankedProgressStatus } from "./GetRankedProgressStatus";
+import {
+  PODIUM_RISE_MS,
+  STANDINGS_START_MS,
+  consecutivePairStarts,
+  useFlipMotion,
+  useResultsMotion,
+  useRevealMotion,
+  useRevealVisit,
+} from "./getrankedRevealAnimation";
 import RankingList, { RankedReadout } from "./RankingList";
 import type {
   GetRankedAction,
@@ -72,6 +82,35 @@ export default function GetRankedPlayPage() {
   const skipRefetchAtVersionRef = useRef(0);
   const sharedSeqRef = useRef(0);
   const sharedTimerRef = useRef<number | null>(null);
+  const standingsRef = useRef<HTMLDivElement>(null);
+
+  useRevealVisit(roomCode, session?.status, session?.state.round);
+  const revealMotion = useRevealMotion(
+    roomCode,
+    session?.status === "reveal",
+    session?.state.last_round?.round ?? session?.state.round,
+  );
+  const resultsMotion = useResultsMotion(
+    roomCode,
+    session?.status === "ended",
+    session?.state.last_round?.round ?? session?.state.round,
+  );
+  const revealRound = session?.status === "reveal" ? session.state.last_round : null;
+  const revealDeltas = new Map(
+    (revealRound?.guesses ?? []).map((g) => [g.player_id, g.delta] as const),
+  );
+  const standingsOrderKey =
+    session && revealRound && revealRound.mode !== "collaborative"
+      ? [...session.players]
+          .sort((a, b) => {
+            const scoreA = revealMotion.usePreviousOrder ? a.score - (revealDeltas.get(a.id) ?? 0) : a.score;
+            const scoreB = revealMotion.usePreviousOrder ? b.score - (revealDeltas.get(b.id) ?? 0) : b.score;
+            return scoreB - scoreA;
+          })
+          .map((p) => p.id)
+          .join(",")
+      : "";
+  useFlipMotion(standingsRef, `${revealRound?.round ?? ""}|${standingsOrderKey}`, revealMotion.animate);
 
   useEffect(
     () => () => {
@@ -276,19 +315,18 @@ export default function GetRankedPlayPage() {
                 {subject ? " · Subject" : ""}
                 {active ? "" : " · paused"}
               </Text>
-              <Text
-                className={`getranked-status-text${done ? " getranked-status-text--done" : ""}`}
-                fontSize={APP_TEXT_SIZES.helper}
-                color={done ? "lilypad.solid" : "fg.muted"}
-              >
-                {done
-                  ? subject || !collab
-                    ? "Ranked ✓"
-                    : "Confirmed ✓"
-                  : subject || !collab
-                    ? "Ranking…"
-                    : "Deciding…"}
-              </Text>
+              <GetRankedProgressStatus
+                done={!!done}
+                label={
+                  done
+                    ? subject || !collab
+                      ? "Ranked ✓"
+                      : "Confirmed ✓"
+                    : subject || !collab
+                      ? "Ranking…"
+                      : "Deciding…"
+                }
+              />
             </HStack>
           );
         })}
@@ -311,6 +349,7 @@ export default function GetRankedPlayPage() {
             </Text>
             <RankingList
               cards={orderCards(state.cards, sharedIds)}
+              dealKey={cardsKey}
               disabled={!you.can_edit_shared_ranking || you.paused}
               onReorder={(ids) => queueSharedRanking(cardsKey, ids)}
               renderActions={downvoteAction}
@@ -371,6 +410,7 @@ export default function GetRankedPlayPage() {
             </Text>
             <RankingList
               cards={orderCards(state.cards, privateIds)}
+              dealKey={cardsKey}
               disabled={!you.can_submit_ranking || you.paused}
               onReorder={(ids) => setPrivateDraft({ key: cardsKey, ids })}
               renderActions={downvoteAction}
@@ -416,11 +456,20 @@ export default function GetRankedPlayPage() {
       const subjectCards = orderCards(last.cards, last.subject_ranking);
       const byId = new Map(last.cards.map((c) => [c.topic_id, c.text]));
 
+      const groupFinal = last.group_points ?? state.group_points ?? 0;
+      const gameFinal = last.game_points ?? state.game_points ?? 0;
+      const deltaClass = `getranked-delta${revealMotion.animate ? " getranked-delta--enter" : ""}`;
+      const scoreSummaryClass = `getranked-score-summary${
+        revealMotion.animate && !revealMotion.deltaVisible ? " getranked-score-summary--pending" : ""
+      }`;
+      const guessSectionClass = revealMotion.animate && !revealMotion.guessesVisible ? "getranked-pending" : "";
+
       if (last.mode === "collaborative") {
         const guess = last.shared_ranking ?? [];
         const tones = matchTones(guess, last.subject_ranking);
         reveal = (
           <Stack gap="3">
+            <div className={scoreSummaryClass}>
             <GetRankedBanner tone={(last.group_delta ?? 0) > (last.game_delta ?? 0) ? "success" : "info"}>
               {last.matches ?? 0} exact match{last.matches === 1 ? "" : "es"} ·{" "}
               {last.consecutive_pairs ?? 0} matching neighboring{" "}
@@ -429,32 +478,70 @@ export default function GetRankedPlayPage() {
               {last.misses ?? 0} {(last.misses ?? 0) === 1 ? "miss" : "misses"} (+
               {last.game_delta ?? 0} game)
             </GetRankedBanner>
+            </div>
             <Text fontSize={APP_TEXT_SIZES.body} fontWeight="semibold">
               {lastSubjectName}&apos;s ranking
             </Text>
             <RankedReadout
               cards={subjectCards}
               tones={tones}
+              motion={revealMotion}
+              role="subject"
               notes={tones.map((t, i) =>
                 t === "miss" && guess[i] != null ? `Group guessed: ${byId.get(guess[i]) ?? "?"}` : null,
               )}
             />
+            <div className={guessSectionClass}>
             <Text fontSize={APP_TEXT_SIZES.body} fontWeight="semibold">
               Group&apos;s ranking
             </Text>
-            <RankedReadout cards={orderCards(last.cards, guess)} tones={matchTones(guess, last.subject_ranking)} />
-            <Text fontSize={APP_TEXT_SIZES.body}>
-              Group <b>{last.group_points ?? state.group_points ?? 0}</b> – Game{" "}
-              <b>{last.game_points ?? state.game_points ?? 0}</b>
-            </Text>
+            </div>
+            <RankedReadout
+              cards={orderCards(last.cards, guess)}
+              tones={matchTones(guess, last.subject_ranking)}
+              motion={revealMotion}
+              pairStarts={consecutivePairStarts(guess, last.subject_ranking)}
+            />
+            <div className={scoreSummaryClass}>
+            <HStack gap="2" fontSize={APP_TEXT_SIZES.body}>
+              <Text>
+                Group{" "}
+                <b className="getranked-score">
+                  {revealMotion.displayScore(groupFinal - (last.group_delta ?? 0), groupFinal)}
+                </b>
+                {revealMotion.deltaVisible ? (
+                  <Text as="span" className={`getranked-delta${revealMotion.animate ? " getranked-delta--enter" : ""}`}>
+                    {" "}
+                    {signed(last.group_delta ?? 0)}
+                  </Text>
+                ) : null}
+                {" "}– Game{" "}
+                <b className="getranked-score">
+                  {revealMotion.displayScore(gameFinal - (last.game_delta ?? 0), gameFinal)}
+                </b>
+                {revealMotion.deltaVisible ? (
+                  <Text as="span" className={`getranked-delta${revealMotion.animate ? " getranked-delta--enter" : ""}`}>
+                    {" "}
+                    {signed(last.game_delta ?? 0)}
+                  </Text>
+                ) : null}
+              </Text>
+            </HStack>
+            </div>
           </Stack>
         );
       } else {
         const guesses = [...(last.guesses ?? [])].sort((a, b) => b.delta - a.delta);
         const mine = guesses.find((g) => g.player_id === you?.player_id);
-        const standings = [...players].sort((a, b) => b.score - a.score);
+        const deltaByPlayer = new Map(guesses.map((g) => [g.player_id, g.delta]));
+        const standings = [...players].sort((a, b) => {
+          const scoreA = revealMotion.usePreviousOrder ? a.score - (deltaByPlayer.get(a.id) ?? 0) : a.score;
+          const scoreB = revealMotion.usePreviousOrder ? b.score - (deltaByPlayer.get(b.id) ?? 0) : b.score;
+          return scoreB - scoreA;
+        });
         reveal = (
           <Stack gap="3">
+            <div className={scoreSummaryClass}>
             {mine ? (
               <GetRankedBanner tone={mine.delta > 0 ? "success" : mine.delta < 0 ? "warning" : "info"}>
                 You matched {mine.matches} of {last.subject_ranking.length} slots and{" "}
@@ -467,11 +554,12 @@ export default function GetRankedPlayPage() {
                 Here is where each guess landed against your ranking.
               </GetRankedBanner>
             ) : null}
+            </div>
             <Text fontSize={APP_TEXT_SIZES.body} fontWeight="semibold">
               {lastSubjectName}&apos;s ranking
             </Text>
-            <RankedReadout cards={subjectCards} />
-            <Stack gap="3">
+            <RankedReadout cards={subjectCards} motion={revealMotion} role="subject" />
+            <Stack gap="3" className={guessSectionClass}>
               <Text fontSize={APP_TEXT_SIZES.body} fontWeight="semibold">
                 Guesses
               </Text>
@@ -487,39 +575,67 @@ export default function GetRankedPlayPage() {
                       {playerName(players, g.player_id)}
                       {g.player_id === you?.player_id ? " (you)" : ""}
                     </Text>
-                    <Text className="getranked-score" fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
+                    <Text
+                      className={`getranked-score${revealMotion.animate && !revealMotion.deltaVisible ? " getranked-pending" : ""}`}
+                      fontSize={APP_TEXT_SIZES.helper}
+                      color="fg.muted"
+                    >
                       {g.earned ?? g.matches} of 9
                     </Text>
-                    <Text className="getranked-score" fontSize={APP_TEXT_SIZES.helper} fontWeight="semibold" minW="2.5rem" textAlign="right">
+                    <Text
+                      className={`getranked-score ${revealMotion.animate && !revealMotion.deltaVisible ? "getranked-pending" : deltaClass}`}
+                      fontSize={APP_TEXT_SIZES.helper}
+                      fontWeight="semibold"
+                      minW="2.5rem"
+                      textAlign="right"
+                    >
                       {signed(g.delta)}
                     </Text>
                   </HStack>
-                  <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
+                  <Text
+                    className={revealMotion.animate && !revealMotion.deltaVisible ? "getranked-pending" : ""}
+                    fontSize={APP_TEXT_SIZES.helper}
+                    color="fg.muted"
+                  >
                     {g.matches} exact · {g.consecutive_pairs ?? 0} neighboring{" "}
                     {(g.consecutive_pairs ?? 0) === 1 ? "pair" : "pairs"}
                   </Text>
                   <RankedReadout
                     cards={orderCards(last.cards, g.ranking)}
                     tones={matchTones(g.ranking, last.subject_ranking)}
+                    motion={revealMotion}
+                    pairStarts={consecutivePairStarts(g.ranking, last.subject_ranking)}
                   />
                 </Stack>
               ))}
             </Stack>
-            <Stack gap="1">
+            <Stack gap="1" ref={standingsRef}>
               <Text fontSize={APP_TEXT_SIZES.body} fontWeight="semibold">
                 Scores
               </Text>
-              {standings.map((p) => (
-                <HStack key={p.id} gap="2">
+              {standings.map((p) => {
+                const delta = deltaByPlayer.get(p.id) ?? 0;
+                const previous = p.score - delta;
+                return (
+                <HStack key={p.id} data-gr-flip={p.id} gap="2" className="getranked-standing">
                   <GetRankedAvatar player={p} size="1.5rem" />
                   <Text flex="1" fontSize={APP_TEXT_SIZES.helper} truncate>
                     {p.display_name}
                   </Text>
-                  <Text className="getranked-score" fontSize={APP_TEXT_SIZES.helper} fontWeight="semibold">
-                    {p.score}
+                  {revealMotion.deltaVisible && delta !== 0 ? (
+                    <Text
+                      className={`getranked-score ${delta > 0 ? "getranked-delta--positive" : "getranked-delta--negative"} ${deltaClass}`}
+                      fontSize={APP_TEXT_SIZES.helper}
+                    >
+                      {signed(delta)}
+                    </Text>
+                  ) : null}
+                  <Text className="getranked-score" fontSize={APP_TEXT_SIZES.helper} fontWeight="semibold" minW="2rem" textAlign="right">
+                    {revealMotion.displayScore(previous, p.score)}
                   </Text>
                 </HStack>
-              ))}
+                );
+              })}
             </Stack>
           </Stack>
         );
@@ -559,7 +675,12 @@ export default function GetRankedPlayPage() {
 
     if (final && final.mode === "collaborative") {
       result = (
-        <Stack gap="2" align="center" textAlign="center">
+        <Stack
+          gap="2"
+          align="center"
+          textAlign="center"
+          className={resultsMotion.animate ? "getranked-reveal" : ""}
+        >
           <Text fontSize="3xl" aria-hidden>
             {final.outcome === "win" ? "🎉" : final.outcome === "tie" ? "🤝" : "🤖"}
           </Text>
@@ -588,7 +709,21 @@ export default function GetRankedPlayPage() {
               if (!s) return null;
               const heights = ["6rem", "4.5rem", "3.5rem"];
               return (
-                <Stack key={s.player_id} gap="1" align="center" flex="1" maxW="7rem" minW={0}>
+                <Stack
+                  key={s.player_id}
+                  gap="1"
+                  align="center"
+                  flex="1"
+                  maxW="7rem"
+                  minW={0}
+                  className={resultsMotion.animate ? "getranked-podium-column" : ""}
+                  style={
+                    {
+                      "--gr-delay": `${idx === 1 ? 0 : idx === 2 ? 220 : 440}ms`,
+                      "--gr-duration": `${PODIUM_RISE_MS}ms`,
+                    } as CSSProperties
+                  }
+                >
                   <GetRankedAvatar
                     player={{ ...s, avatar_url: players.find((p) => p.id === s.player_id)?.avatar_url }}
                     size="2.25rem"
@@ -618,8 +753,17 @@ export default function GetRankedPlayPage() {
             })}
           </HStack>
           <Stack gap="1">
-            {final.standings.map((s) => (
-              <HStack key={s.player_id} gap="2">
+            {final.standings.map((s, index) => (
+              <HStack
+                key={s.player_id}
+                gap="2"
+                className={resultsMotion.animate ? "getranked-standing--enter" : ""}
+                style={
+                  {
+                    "--gr-delay": `${STANDINGS_START_MS + index * 80}ms`,
+                  } as CSSProperties
+                }
+              >
                 <Text fontSize={APP_TEXT_SIZES.helper} minW="1.5rem" fontWeight="semibold">
                   {s.rank}.
                 </Text>

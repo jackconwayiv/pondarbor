@@ -597,13 +597,255 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Movement: dealt cards, reveal sequence, score changes, and final results */
+
+.getranked-lab .getranked-slot--deal {
+  animation: getranked-deal 420ms cubic-bezier(0.2, 0.8, 0.3, 1) both;
+  animation-delay: var(--gr-delay, 0ms);
+}
+
+@keyframes getranked-deal {
+  from {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.getranked-lab .getranked-slot--settle {
+  animation: getranked-settle var(--gr-duration, 280ms) cubic-bezier(0.2, 0.8, 0.3, 1) both;
+  animation-delay: var(--gr-delay, 0ms);
+}
+
+.getranked-lab .getranked-readout-list {
+  transition: opacity 200ms ease;
+}
+
+.getranked-lab
+  .getranked-readout-list--animate:not(.getranked-readout-list--pending)
+  > .getranked-slot:not(.getranked-slot--settle) {
+  animation: getranked-settle var(--gr-duration, 260ms) ease-out both;
+}
+
+.getranked-lab .getranked-readout-list--pending,
+.getranked-lab .getranked-slot--pending,
+.getranked-lab .getranked-pending,
+.getranked-lab .getranked-score-summary--pending {
+  visibility: hidden;
+}
+
+.getranked-lab .getranked-score-summary {
+  transition: opacity 250ms ease;
+}
+
+@keyframes getranked-settle {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+    filter: saturate(0.5);
+  }
+  60% {
+    filter: saturate(1.15);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+    filter: saturate(1);
+  }
+}
+
+.getranked-lab .getranked-tone--in {
+  animation: getranked-tone-in 220ms ease-out both;
+}
+
+@keyframes getranked-tone-in {
+  from {
+    opacity: 0;
+    transform: translateX(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.getranked-lab .getranked-slot--tone-in {
+  animation: getranked-scan 420ms ease-out both;
+}
+
+@keyframes getranked-scan {
+  from {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.55),
+      inset 0 0 0 2px rgba(79, 154, 163, 0.55);
+  }
+  to {
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  }
+}
+
+/* A connector between two neighboring slots that earned the consecutive-order bonus. */
+.getranked-lab .getranked-slot--pair::after {
+  content: "";
+  position: absolute;
+  left: 1.35rem;
+  bottom: -0.55rem;
+  width: 3px;
+  height: 0.55rem;
+  border-radius: 2px;
+  background: var(--gr-cyan);
+  opacity: 0;
+  z-index: 2;
+  pointer-events: none;
+}
+
+.getranked-lab .getranked-slot--pair-flash::after {
+  animation: getranked-pair-link var(--gr-pair-duration, 650ms) ease-in-out both;
+}
+
+.getranked-lab .getranked-slot--pair-flash {
+  animation: getranked-pair-glow var(--gr-pair-duration, 650ms) ease-in-out both;
+}
+
+@keyframes getranked-pair-link {
+  0% {
+    opacity: 0;
+    transform: scaleY(0.2);
+  }
+  30%,
+  70% {
+    opacity: 1;
+    transform: scaleY(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scaleY(1);
+  }
+}
+
+@keyframes getranked-pair-glow {
+  0%,
+  100% {
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  }
+  35%,
+  65% {
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.55),
+      0 0 0 2px rgba(79, 154, 163, 0.45);
+  }
+}
+
+.getranked-lab .getranked-delta {
+  font-family: var(--gr-mono);
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+}
+
+.getranked-lab .getranked-delta--enter {
+  display: inline-block;
+  animation: getranked-delta-enter 350ms ease-out both;
+}
+
+.getranked-lab .getranked-delta--positive {
+  color: var(--gr-sage-deep);
+}
+
+.getranked-lab .getranked-delta--negative {
+  color: var(--gr-brick);
+}
+
+@keyframes getranked-delta-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-0.75em);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.getranked-lab .getranked-status-text--pulse {
+  display: inline-block;
+  animation: getranked-status-pulse 700ms ease-out both;
+}
+
+@keyframes getranked-status-pulse {
+  0% {
+    transform: scale(1);
+    text-shadow: none;
+  }
+  35% {
+    transform: scale(1.12);
+    text-shadow: 0 0 8px rgba(111, 128, 104, 0.45);
+  }
+  100% {
+    transform: scale(1);
+    text-shadow: none;
+  }
+}
+
+.getranked-lab .getranked-podium-column {
+  animation: getranked-podium-rise var(--gr-duration, 520ms) cubic-bezier(0.2, 0.8, 0.3, 1) both;
+  animation-delay: var(--gr-delay, 0ms);
+}
+
+@keyframes getranked-podium-rise {
+  from {
+    opacity: 0;
+    transform: translateY(2.5rem);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.getranked-lab .getranked-standing--enter {
+  animation: getranked-standing-in 380ms ease-out both;
+  animation-delay: var(--gr-delay, 0ms);
+}
+
+@keyframes getranked-standing-in {
+  from {
+    opacity: 0;
+    transform: translateX(-10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .getranked-lab .getranked-status::before,
-  .getranked-lab .getranked-reveal {
+  .getranked-lab .getranked-reveal,
+  .getranked-lab .getranked-slot--deal,
+  .getranked-lab .getranked-slot--settle,
+  .getranked-lab .getranked-readout-list > .getranked-slot,
+  .getranked-lab .getranked-tone--in,
+  .getranked-lab .getranked-slot--tone-in,
+  .getranked-lab .getranked-slot--pair-flash,
+  .getranked-lab .getranked-slot--pair-flash::after,
+  .getranked-lab .getranked-delta--enter,
+  .getranked-lab .getranked-status-text--pulse,
+  .getranked-lab .getranked-podium-column,
+  .getranked-lab .getranked-standing--enter {
     animation: none;
   }
 
   .getranked-lab .getranked-slot {
     transition: none;
+  }
+
+  .getranked-lab .getranked-readout-list--pending,
+  .getranked-lab .getranked-slot--pending,
+  .getranked-lab .getranked-pending,
+  .getranked-lab .getranked-score-summary--pending {
+    visibility: visible;
   }
 }

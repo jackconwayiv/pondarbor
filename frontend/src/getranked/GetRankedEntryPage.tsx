@@ -25,6 +25,7 @@ import {
   savePlayerToken,
 } from "./api";
 import { GetRankedError } from "./GetRankedBits";
+import "./getranked.css";
 import GetRankedLifetimeStatsPanel from "./GetRankedLifetimeStatsPanel";
 import GetRankedProposePanel from "./GetRankedProposePanel";
 import {
@@ -285,7 +286,7 @@ export default function GetRankedEntryPage() {
 
   const nameField = (
     <Stack gap="1">
-      <Text fontSize={APP_TEXT_SIZES.label} fontWeight="medium">
+      <Text className="getranked-label" fontSize={APP_TEXT_SIZES.label} fontWeight="medium">
         Your name
       </Text>
       <Input
@@ -311,7 +312,7 @@ export default function GetRankedEntryPage() {
         borderBottomWidth="1px"
         borderColor="border"
       >
-        <Text fontFamily="mono" fontWeight="bold">
+        <Text className="getranked-mono" fontFamily="mono" fontWeight="bold">
           {row.short_code}
         </Text>
         <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
@@ -364,12 +365,12 @@ export default function GetRankedEntryPage() {
     !!mine && mine.open_lobby.length + mine.in_progress.length + mine.completed.length === 0;
 
   return (
-    <Stack flex="1" minH="full" gap="0" {...fullBleedStackProps}>
-      <Box flex="1" bg="bg" px={0} py="2">
-        <Box {...APP_SHELL_TRAY_PROPS} maxW="3xl">
+    <Stack flex="1" minH="full" gap="0" className="getranked-lab" {...fullBleedStackProps}>
+      <Box flex="1" className="getranked-lab__canvas" bg="bg" px={0} py="2">
+        <Box {...APP_SHELL_TRAY_PROPS} className="getranked-lab__tray" maxW="3xl">
           <Tabs.Root value={tab} onValueChange={(d) => setTab(d.value as EntryTab)} variant="plain">
             <Stack gap="2" px="2" pt="2" pb="2">
-              <Box {...PANEL_ENTRY_CARD_PROPS}>
+              <Box {...PANEL_ENTRY_CARD_PROPS} className="getranked-intro">
                 <HStack justify="space-between" align="flex-start" gap="2" flexWrap="wrap">
                   <Stack gap="1" flex="1" minW="14rem">
                     <Heading as="h1" size={{ base: "lg", md: "xl" }}>
@@ -383,7 +384,8 @@ export default function GetRankedEntryPage() {
                     </Text>
                   </Stack>
                   {isStaff ? (
-                    <PondButton asChild size="sm" variant="outline" colorPalette="sky">
+                    <PondButton asChild size="sm" variant="outline"
+                      className="getranked-button-outline" colorPalette="sky">
                       <RouterLink to="/getranked/admin">Content admin</RouterLink>
                     </PondButton>
                   ) : null}
@@ -396,13 +398,14 @@ export default function GetRankedEntryPage() {
                   gap="2"
                   px="3"
                   py="2"
+                  className="getranked-resume"
                   borderRadius="lg"
                   bg="lilypad.subtle"
                   borderWidth="1px"
                   borderColor="lilypad.solid"
                 >
                   <Text fontSize={APP_TEXT_SIZES.body}>
-                    Resume <b>{t.short_code}</b> · {t.label}
+                    Resume <b className="getranked-mono">{t.short_code}</b> · {t.label}
                   </Text>
                   <PondButton size="sm" disabled={busy} onClick={() => void continueRoom(t)}>
                     Resume
@@ -438,7 +441,7 @@ export default function GetRankedEntryPage() {
             <Tabs.Content value="join" p="2">
               <Stack gap="3">
                 <Stack gap="1">
-                  <Text fontSize={APP_TEXT_SIZES.label} fontWeight="medium">
+                  <Text className="getranked-label" fontSize={APP_TEXT_SIZES.label} fontWeight="medium">
                     Room code
                   </Text>
                   <Input
@@ -544,7 +547,7 @@ export default function GetRankedEntryPage() {
 
             {canPropose && isMobile ? (
               <Box px="2" pb="2">
-                <Box {...PANEL_ENTRY_CARD_PROPS}>
+                <Box {...PANEL_ENTRY_CARD_PROPS} className="getranked-intro">
                   <Collapsible.Root open={proposeOpen} onOpenChange={(d) => setProposeOpen(d.open)}>
                     <Collapsible.Trigger asChild>
                       <HStack as="button" w="full" gap="2" textAlign="left" cursor="pointer">

@@ -119,14 +119,27 @@ def rank_distance(guess: list[int], subject: list[int]) -> int:
     return sum(abs(i - pos[tid]) for i, tid in enumerate(guess) if tid in pos)
 
 
+def count_consecutive_pairs(guess: list[int], subject: list[int]) -> int:
+    """Adjacent pairs in the guess that are also adjacent, in the same order, for the Subject."""
+    subject_next = {subject[i]: subject[i + 1] for i in range(len(subject) - 1)}
+    return sum(
+        1
+        for i in range(len(guess) - 1)
+        if subject_next.get(guess[i]) == guess[i + 1]
+    )
+
+
 def score_guess(guess: list[int], subject: list[int]) -> dict:
     matches = count_matches(guess, subject)
     misses = len(subject) - matches
+    consecutive = count_consecutive_pairs(guess, subject)
     return {
         "matches": matches,
         "misses": misses,
+        "consecutive_pairs": consecutive,
+        "earned": matches + consecutive,
         "distance": rank_distance(guess, subject),
-        "delta": matches * constants.MATCH_POINTS + misses * constants.MISS_POINTS,
+        "delta": matches * constants.MATCH_POINTS + misses * constants.MISS_POINTS + consecutive,
     }
 
 
@@ -317,15 +330,17 @@ def resolve_round(session: GetRankedSession, state: dict, players: list[GetRanke
     if mode == constants.MODE_COLLABORATIVE:
         shared = list(state.get("shared_ranking") or [])
         scored = score_guess(shared, subject_ranking)
-        state["group_points"] = int(state.get("group_points") or 0) + scored["matches"]
+        state["group_points"] = int(state.get("group_points") or 0) + scored["earned"]
         state["game_points"] = int(state.get("game_points") or 0) + scored["misses"]
         entry.update(
             {
                 "shared_ranking": shared,
                 "matches": scored["matches"],
                 "misses": scored["misses"],
+                "consecutive_pairs": scored["consecutive_pairs"],
+                "earned": scored["earned"],
                 "distance": scored["distance"],
-                "group_delta": scored["matches"],
+                "group_delta": scored["earned"],
                 "game_delta": scored["misses"],
                 "group_points": state["group_points"],
                 "game_points": state["game_points"],
@@ -593,7 +608,7 @@ def hand_view(
         "my_downvoted_topic_ids": (
             list((state.get("downvotes") or {}).get(str(player.id)) or []) if in_game else []
         ),
-        "can_downvote": bool(is_guesser),
+        "can_downvote": bool(ranking_open),
         "can_advance": bool(status == Status.REVEAL and base["next_actor_player_id"] == player.id),
         "advance_label": "Finish" if base["is_final_round"] else "Next Round",
     }

@@ -56,7 +56,7 @@ export default function GetRankedProposePanel() {
       />
       <GetRankedError message={error} />
       {ok ? (
-        <Text fontSize={APP_TEXT_SIZES.helper} color="lilypad.solid" fontWeight="medium">
+        <Text className="getranked-success" fontSize={APP_TEXT_SIZES.helper} color="lilypad.solid" fontWeight="medium">
           {ok}
         </Text>
       ) : null}

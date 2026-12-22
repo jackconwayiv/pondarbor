@@ -15,7 +15,7 @@ from achievements.models import UserAchievement
 from getranked import constants
 from getranked.deal import draw_topics, replace_topic
 from getranked.endgame import compute_standings
-from getranked.gameplay import count_matches, rank_distance, score_guess
+from getranked.gameplay import count_consecutive_pairs, count_matches, rank_distance, score_guess
 from getranked.models import (
     GetRankedGameResult,
     GetRankedPlayer,
@@ -60,9 +60,28 @@ class ScoringHelperTests(TestCase):
         self.assertEqual(rank_distance([5, 4, 3, 2, 1], subject), 12)
 
     def test_score_guess_plus_one_minus_one(self):
-        self.assertEqual(score_guess([1, 2, 3, 4, 5], [1, 2, 3, 4, 5])["delta"], 5)
-        self.assertEqual(score_guess([2, 1, 3, 4, 5], [1, 2, 3, 4, 5])["delta"], 1)
-        self.assertEqual(score_guess([2, 3, 4, 5, 1], [1, 2, 3, 4, 5])["delta"], -5)
+        subject = [1, 2, 3, 4, 5]
+        perfect = score_guess(subject, subject)
+        self.assertEqual(perfect["consecutive_pairs"], 4)
+        self.assertEqual(perfect["earned"], 9)
+        self.assertEqual(perfect["delta"], 9)
+        swapped = score_guess([2, 1, 3, 4, 5], subject)
+        self.assertEqual(swapped["matches"], 3)
+        self.assertEqual(swapped["consecutive_pairs"], 2)
+        self.assertEqual(swapped["delta"], 3)
+        rotated = score_guess([2, 3, 4, 5, 1], subject)
+        self.assertEqual(rotated["matches"], 0)
+        self.assertEqual(rotated["consecutive_pairs"], 3)
+        self.assertEqual(rotated["delta"], -2)
+
+    def test_consecutive_pairs_require_neighbors_in_both_orders(self):
+        subject = [1, 2, 3, 4, 5]
+        guess = [3, 1, 2, 4, 5]
+        self.assertEqual(count_matches(guess, subject), 2)
+        self.assertEqual(count_consecutive_pairs(guess, subject), 2)
+        self.assertEqual(score_guess(guess, subject)["earned"], 4)
+        # 2 and 4 are in the right order but are not neighbors for the Subject.
+        self.assertEqual(count_consecutive_pairs([1, 2, 4, 3, 5], subject), 1)
 
     def test_constants_round_counts(self):
         self.assertEqual(constants.round_count_for_table(2, 1), 6)
@@ -426,16 +445,20 @@ class SkipAndDownvoteTests(GetRankedGameTestBase):
         self._err({"type": "skip_card", "topic_id": self._cards()[0]}, code=409, player_id=self._subject())
         self.assertFalse(self._state()["skip_used"])
 
-    def test_downvote_once_per_player_per_card_and_not_subject(self):
+    def test_flag_once_per_player_per_card_including_subject(self):
         subject = self._subject()
         g1, g2 = self._guessers()
         card = self._cards()[0]
+        cards_before = self._cards()
         self._ok({"type": "downvote_card", "topic_id": card}, player_id=g1)
         self._err({"type": "downvote_card", "topic_id": card}, player_id=g1)
         self._ok({"type": "downvote_card", "topic_id": card}, player_id=g2)
-        self._err({"type": "downvote_card", "topic_id": card}, code=403, player_id=subject)
-        self.assertEqual(GetRankedTopic.objects.get(id=card).downvote_count, 2)
+        self._ok({"type": "downvote_card", "topic_id": card}, player_id=subject)
+        self.assertEqual(GetRankedTopic.objects.get(id=card).downvote_count, 3)
         self.assertEqual(self._hand(g1)["state"]["you"]["my_downvoted_topic_ids"], [card])
+        self.assertEqual(self._hand(subject)["state"]["you"]["my_downvoted_topic_ids"], [card])
+        self.assertTrue(self._hand(subject)["state"]["you"]["can_downvote"])
+        self.assertEqual(self._cards(), cards_before)
 
 
 class CollaborativeTests(GetRankedGameTestBase):
@@ -471,8 +494,10 @@ class CollaborativeTests(GetRankedGameTestBase):
         self.assertEqual(body["status"], "reveal")
         last = body["state"]["last_round"]
         self.assertEqual(last["matches"], 3)
-        self.assertEqual(last["group_delta"] + last["game_delta"], 5)
-        self.assertEqual(body["state"]["group_points"], 3)
+        self.assertEqual(last["consecutive_pairs"], 2)
+        self.assertEqual(last["group_delta"], 5)
+        self.assertEqual(last["game_delta"], 2)
+        self.assertEqual(body["state"]["group_points"], 5)
         self.assertEqual(body["state"]["game_points"], 2)
         self.assertEqual(last["subject_ranking"], cards)
         self.assertEqual(GetRankedTopic.objects.get(id=cards[0]).miss_count, 1)
@@ -507,14 +532,15 @@ class CollaborativeTests(GetRankedGameTestBase):
         self.assertEqual(session.status, Status.ENDED)
         self.assertEqual(session.ended_reason, "completed")
         final = session.state["final"]
-        self.assertEqual(final["group_points"], 10)
+        self.assertEqual(final["group_points"], 21)
         self.assertEqual(final["game_points"], 5)
         self.assertEqual(final["outcome"], "win")
 
         result = GetRankedGameResult.objects.get(session=session)
         self.assertEqual(result.mode, "collaborative")
         self.assertEqual(result.outcome, "win")
-        self.assertEqual(result.group_points + result.game_points, 15)
+        self.assertEqual(result.group_points, 21)
+        self.assertEqual(result.game_points, 5)
         placements = GetRankedSessionPlacement.objects.filter(session=session)
         self.assertEqual(placements.count(), 3)
         self.assertTrue(all(p.collab_outcome == "win" and p.rank is None for p in placements))
@@ -523,7 +549,7 @@ class CollaborativeTests(GetRankedGameTestBase):
             stats = GetRankedUserStats.objects.get(user=user)
             self.assertEqual(stats.games_completed, 1)
             self.assertEqual(stats.collaborative_wins, 1)
-            self.assertEqual(stats.points_scored, 10)
+            self.assertEqual(stats.points_scored, 21)
             self.assertTrue(Profile.objects.get(user=user).getranked_completed_session)
             self.assertTrue(
                 UserAchievement.objects.filter(
@@ -545,14 +571,15 @@ class CollaborativeTests(GetRankedGameTestBase):
 
 class CollaborativeTieTests(GetRankedGameTestBase):
     def test_tie_when_group_equals_game(self):
-        # 2 rounds per player x 3 seats = 6 rounds; alternate 5/0 and 0/5.
+        # 2 rounds per player x 3 seats = 6 rounds.
+        # Guess [1, 3, 4, 2, 5] earns 3 for the group and gives the game 3 misses.
         self._create_room(guests=2, guest_accounts=True, rounds_per_player=2)
         self._start()
         for i in range(6):
             subject = self._subject()
             cards = self._cards()
             self._ok({"type": "submit_ranking", "ranking": cards}, player_id=subject)
-            guess = cards if i % 2 == 0 else [*cards[1:], cards[0]]
+            guess = [cards[0], cards[2], cards[3], cards[1], cards[4]]
             self._ok({"type": "update_shared_ranking", "ranking": guess}, player_id=self._guessers()[0])
             for g in self._guessers():
                 self._ok({"type": "confirm_shared_ranking"}, player_id=g)
@@ -594,12 +621,13 @@ class CompetitiveTests(GetRankedGameTestBase):
         self.assertEqual(body["status"], "reveal")
         guesses = {g["player_id"]: g for g in body["state"]["last_round"]["guesses"]}
         self.assertEqual(set(guesses), {g1, g2})
-        self.assertEqual(guesses[g1]["delta"], 5)
-        self.assertEqual(guesses[g2]["delta"], 1)
+        self.assertEqual(guesses[g1]["delta"], 9)
+        self.assertEqual(guesses[g1]["earned"], 9)
+        self.assertEqual(guesses[g2]["delta"], 3)
         self.assertEqual(guesses[g2]["ranking"], swapped)
         scores = {p.id: p.score for p in GetRankedPlayer.objects.filter(session=self._session())}
-        self.assertEqual(scores[g1], 5)
-        self.assertEqual(scores[g2], 1)
+        self.assertEqual(scores[g1], 9)
+        self.assertEqual(scores[g2], 3)
         self.assertEqual(scores[subject], 0)
         self.assertIsNone(body["state"]["group_points"])
 
@@ -624,7 +652,7 @@ class CompetitiveTests(GetRankedGameTestBase):
         self.assertEqual(session.status, Status.ENDED)
         standings = session.state["final"]["standings"]
         self.assertEqual(standings[0]["player_id"], host)
-        self.assertEqual(standings[0]["score"], 10)
+        self.assertEqual(standings[0]["score"], 18)
         self.assertTrue(standings[0]["is_winner"])
 
         result = GetRankedGameResult.objects.get(session=session)
@@ -634,7 +662,7 @@ class CompetitiveTests(GetRankedGameTestBase):
         self.assertEqual(winner.player_id, host)
         self.assertTrue(winner.is_winner)
         self.assertEqual(GetRankedUserStats.objects.get(user=self.host_user).competitive_wins, 1)
-        self.assertEqual(GetRankedUserStats.objects.get(user=self.host_user).points_scored, 10)
+        self.assertEqual(GetRankedUserStats.objects.get(user=self.host_user).points_scored, 18)
         self.assertTrue(
             UserAchievement.objects.filter(
                 user=self.host_user, achievement__slug="getranked_got_ranked"
@@ -667,8 +695,8 @@ class HeadToHeadTests(GetRankedGameTestBase):
         self.assertEqual(session.status, Status.ENDED)
         standings = session.state["final"]["standings"]
         self.assertEqual(standings[0]["player_id"], guest)
-        self.assertEqual(standings[0]["score"], 15)
-        self.assertEqual(standings[1]["score"], -15)
+        self.assertEqual(standings[0]["score"], 27)
+        self.assertEqual(standings[1]["score"], -6)
         guest_user = self.guest_users[0]
         self.assertEqual(GetRankedUserStats.objects.get(user=guest_user).h2h_wins, 1)
         self.assertEqual(GetRankedUserStats.objects.get(user=self.host_user).h2h_wins, 0)

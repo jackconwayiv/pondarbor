@@ -525,8 +525,6 @@ def _act_skip_card(session, state, actor, data, **_):
 def _act_downvote_card(session, state, actor, data, **_):
     if session.status not in IN_GAME_STATUSES:
         return _bad("There are no cards to downvote right now.")
-    if _is_subject(state, actor):
-        return _bad("The Subject cannot downvote cards.", 403)
     if data.get("topic_id") is None:
         return _bad("topic_id is required.")
     topic_id = int(data["topic_id"])

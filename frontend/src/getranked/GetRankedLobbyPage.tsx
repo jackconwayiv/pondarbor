@@ -159,23 +159,23 @@ export default function GetRankedLobbyPage() {
       <GetRankedCard>
         <Stack gap="3">
           <Stack gap="1">
-            <Text fontWeight="semibold" fontSize={APP_TEXT_SIZES.body}>
+            <Text className="getranked-mono" fontWeight="semibold" fontSize={APP_TEXT_SIZES.body}>
               {MODE_LABELS[effectiveMode]}
               {projected ? ` · ${projected} rounds` : ""}
             </Text>
             <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
               {headToHead
-                ? "Two seats: Head-to-Head. Each player is the Subject 3 times (6 rounds). +1 per match, −1 per miss."
+                ? "Two seats: Head-to-Head is always 6 rounds, with each player the Subject 3 times. The turns-as-Subject choice applies only to games with 3 or more players."
                 : MODE_BLURBS[effectiveMode]}
             </Text>
           </Stack>
           {isHost && !headToHead && !ended ? (
             <>
               <Stack gap="1">
-                <Text fontSize={APP_TEXT_SIZES.label} fontWeight="medium">
+                <Text className="getranked-label" fontSize={APP_TEXT_SIZES.label} fontWeight="medium">
                   Mode
                 </Text>
-                <HStack gap="2" flexWrap="wrap">
+                <HStack className="getranked-segments" gap="2" flexWrap="wrap">
                   {modeChoices.map((m) => (
                     <PondButton
                       key={m}
@@ -193,10 +193,10 @@ export default function GetRankedLobbyPage() {
                 </HStack>
               </Stack>
               <Stack gap="1">
-                <Text fontSize={APP_TEXT_SIZES.label} fontWeight="medium">
+                <Text className="getranked-label" fontSize={APP_TEXT_SIZES.label} fontWeight="medium">
                   Turns as Subject per player
                 </Text>
-                <HStack gap="2" flexWrap="wrap">
+                <HStack className="getranked-segments" gap="2" flexWrap="wrap">
                   {roundsChoices.map((n) => (
                     <PondButton
                       key={n}
@@ -229,7 +229,7 @@ export default function GetRankedLobbyPage() {
       </GetRankedCard>
 
       <GetRankedCard>
-        <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted" mb="2">
+        <Text className="getranked-label" fontSize={APP_TEXT_SIZES.helper} color="fg.muted" mb="2">
           {players.length} / {maxPlayers} seats · need at least {minPlayers} (Collaborative and
           Competitive need {standardMin}+)
           {seated !== players.length ? ` · ${seated} playing` : ""}
@@ -238,6 +238,7 @@ export default function GetRankedLobbyPage() {
           {players.map((p) => (
             <HStack
               key={p.id}
+              className={`getranked-seat${p.id === youId ? " getranked-seat--you" : ""}`}
               gap="2"
               px="2"
               py="2"
@@ -261,6 +262,7 @@ export default function GetRankedLobbyPage() {
                 <PondButton
                   size="xs"
                   variant="outline"
+          className="getranked-button-outline"
                   disabled={busy}
                   onClick={() =>
                     void act({
@@ -278,6 +280,7 @@ export default function GetRankedLobbyPage() {
           {Array.from({ length: Math.max(0, maxPlayers - players.length) }, (_, i) => (
             <Box
               key={`open-${i}`}
+              className="getranked-seat--open"
               px="2"
               py="2"
               borderWidth="1px"
@@ -306,7 +309,8 @@ export default function GetRankedLobbyPage() {
           </Text>
         )}
         {youAreCreator ? null : (
-          <PondButton variant="outline" disabled={busy} onClick={() => void handleLeave()}>
+          <PondButton variant="outline"
+          className="getranked-button-outline" disabled={busy} onClick={() => void handleLeave()}>
             Leave
           </PondButton>
         )}

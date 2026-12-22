@@ -35,9 +35,9 @@ export const MODE_BLURBS: Record<GetRankedMode, string> = {
   collaborative:
     "Guessers build one shared ranking together. Each match scores for the group; each miss scores for the game.",
   competitive:
-    "Every guesser ranks privately. +1 per card in the right spot, −1 per miss. Highest total wins.",
+    "Every guesser ranks privately. +1 per card in the right spot, −1 per miss, and +1 per matching neighboring pair. Highest total wins.",
   head_to_head:
-    "Two players take turns as the Subject, 3 times each. +1 per match, −1 per miss.",
+    "Two players take turns as the Subject, 3 times each (6 rounds). +1 per match, −1 per miss, and +1 per matching neighboring pair.",
 };
 
 export function collabOutcomeLabel(outcome: GetRankedCollabOutcome | "" | null | undefined): string {
@@ -103,7 +103,7 @@ export function sameOrder(a: number[], b: number[]): boolean {
 export const RULES_HELP = [
   "Each round one player is the Subject and the rest are guessers.",
   "Five topic cards are dealt. The Subject secretly ranks them from 1 (best) to 5 (worst).",
-  "Guessers try to match the Subject's order exactly. Drag cards to reorder.",
-  "The Subject may swap out one card per round before ranking (this resets everyone's order).",
-  "Guessers can downvote a card that felt like a dud; staff use this to improve the deck.",
+  "Guessers try to match the Subject's order. Drag cards to reorder.",
+  "Each card in the same slot scores 1 point. Each pair of neighboring cards that is also neighboring, in the same order, in the Subject's ranking scores 1 extra point. A guess can earn up to 9 points.",
+  "Anyone can flag a topic with ⚠️ for review. Flagging does not remove the card from the round.",
 ].join("\n");

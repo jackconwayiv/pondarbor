@@ -12,7 +12,9 @@ function StatRow({ label, value }: { label: string; value: string | number }) {
       <Text as="span" fontWeight="semibold">
         {label}:
       </Text>{" "}
-      {typeof value === "number" ? value.toLocaleString() : value}
+      <Text as="span" className="getranked-stat-value">
+        {typeof value === "number" ? value.toLocaleString() : value}
+      </Text>
     </Text>
   );
 }
@@ -20,6 +22,7 @@ function StatRow({ label, value }: { label: string; value: string | number }) {
 function SectionHeading({ children }: { children: string }) {
   return (
     <Text
+      className="getranked-label"
       fontSize={APP_TEXT_SIZES.helper}
       fontWeight="bold"
       letterSpacing="0.12em"
@@ -48,7 +51,7 @@ export function GetRankedLifetimeStatsGrid({ stats }: { stats: GetRankedLifetime
         <SectionHeading>You</SectionHeading>
         <StatRow label="Points scored" value={stats.points_scored} />
         <StatRow label="Total rank distance" value={stats.rank_distance_total} />
-        <StatRow label="Topics approved" value={stats.topics_proposed_approved} />
+        <StatRow label="Topic proposals approved" value={stats.topics_proposed_approved} />
       </Stack>
     </SimpleGrid>
   );

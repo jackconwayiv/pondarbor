@@ -21,7 +21,7 @@ import type { ReactNode } from "react";
 
 import PondButton from "../PondButton";
 import { APP_TEXT_SIZES } from "../theme/typography";
-import { GetRankedRankBadge } from "./GetRankedBits";
+import { GetRankedRankBadge, rankSlotStyle } from "./GetRankedBits";
 import type { GetRankedCard } from "./types";
 
 const restrictToVerticalAxis: Modifier = ({ transform }) => ({ ...transform, x: 0 });
@@ -39,23 +39,27 @@ function SortableRow({ card, index, count, disabled, actions, onMove }: RowProps
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } =
     useSortable({ id: card.topic_id, disabled });
 
+  const slot = rankSlotStyle(index, count);
+
   return (
     <HStack
       ref={setNodeRef}
+      className={`getranked-slot${isDragging ? " getranked-slot--dragging" : ""}`}
       gap="2"
       px="2"
       py="2"
       minH="3.25rem"
-      bg="bg"
+      bg={slot.bg}
       borderWidth="1px"
-      borderColor={isDragging ? "lilypad.solid" : "border"}
+      borderColor={isDragging ? "lilypad.solid" : slot.border}
       borderRadius="lg"
+      color="gray.900"
       boxShadow={isDragging ? "md" : "none"}
       position="relative"
       zIndex={isDragging ? 1 : undefined}
       style={{ transform: CSS.Transform.toString(transform), transition }}
     >
-      <GetRankedRankBadge rank={index + 1} />
+      <GetRankedRankBadge rank={index + 1} count={count} />
       <Text flex="1" minW={0} fontSize={APP_TEXT_SIZES.body} fontWeight="semibold" lineHeight="short">
         {card.text}
       </Text>
@@ -66,6 +70,7 @@ function SortableRow({ card, index, count, disabled, actions, onMove }: RowProps
             <PondButton
               size="2xs"
               variant="ghost"
+              className="getranked-button-ghost"
               aria-label={`Move ${card.text} up`}
               disabled={index === 0}
               onClick={() => onMove(index, index - 1)}
@@ -75,6 +80,7 @@ function SortableRow({ card, index, count, disabled, actions, onMove }: RowProps
             <PondButton
               size="2xs"
               variant="ghost"
+              className="getranked-button-ghost"
               aria-label={`Move ${card.text} down`}
               disabled={index === count - 1}
               onClick={() => onMove(index, index + 1)}
@@ -96,6 +102,7 @@ function SortableRow({ card, index, count, disabled, actions, onMove }: RowProps
             userSelect="none"
             {...attributes}
             {...listeners}
+            className="getranked-drag"
           >
             ⠿
           </Box>
@@ -137,8 +144,8 @@ export default function RankingList({
 
   return (
     <Stack gap="1">
-      <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted" fontWeight="medium">
-        1 · Best
+      <Text className="getranked-slot-label" fontSize={APP_TEXT_SIZES.helper} color="fg.muted" fontWeight="medium">
+        🙂 1 · Best
       </Text>
       <DndContext
         sensors={sensors}
@@ -162,8 +169,8 @@ export default function RankingList({
           </Stack>
         </SortableContext>
       </DndContext>
-      <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted" fontWeight="medium">
-        {cards.length} · Worst
+      <Text className="getranked-slot-label" fontSize={APP_TEXT_SIZES.helper} color="fg.muted" fontWeight="medium">
+        ☹️ {cards.length} · Worst
       </Text>
     </Stack>
   );
@@ -181,30 +188,47 @@ export function RankedReadout({
 }) {
   return (
     <Stack gap="1.5">
-      {cards.map((card, index) => (
+      {cards.map((card, index) => {
+        const slot = rankSlotStyle(index, cards.length);
+        return (
         <HStack
           key={card.topic_id}
+          className="getranked-slot"
           gap="2"
           px="2"
           py="1.5"
-          borderWidth="1px"
-          borderColor={tones?.[index] === "match" ? "lilypad.solid" : "border"}
+          bg={slot.bg}
+          color="gray.900"
+          borderWidth={tones?.[index] ? "2px" : "1px"}
+          borderColor={
+            tones?.[index] === "match"
+              ? "green.700"
+              : tones?.[index] === "miss"
+                ? "red.600"
+                : slot.border
+          }
           borderRadius="lg"
           align="flex-start"
         >
-          <GetRankedRankBadge rank={index + 1} tone={tones?.[index]} />
+          <GetRankedRankBadge rank={index + 1} tone={tones?.[index]} count={cards.length} />
           <Stack gap="0" flex="1" minW={0}>
             <Text fontSize={APP_TEXT_SIZES.body} fontWeight="semibold">
               {card.text}
             </Text>
             {notes?.[index] ? (
-              <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
+              <Text fontSize={APP_TEXT_SIZES.helper} color="gray.700">
                 {notes[index]}
               </Text>
             ) : null}
           </Stack>
+          {tones?.[index] ? (
+            <Text className="getranked-tone" fontSize={APP_TEXT_SIZES.helper} fontWeight="semibold">
+              {tones[index] === "match" ? "Match" : "Miss"}
+            </Text>
+          ) : null}
         </HStack>
-      ))}
+        );
+      })}
     </Stack>
   );
 }

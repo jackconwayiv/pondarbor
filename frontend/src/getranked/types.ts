@@ -40,6 +40,8 @@ export type GetRankedGuessResult = {
   matches: number;
   misses: number;
   distance: number;
+  consecutive_pairs?: number;
+  earned?: number;
   delta: number;
 };
 
@@ -55,6 +57,8 @@ export type GetRankedRoundResult = {
   shared_ranking?: number[];
   matches?: number;
   misses?: number;
+  consecutive_pairs?: number;
+  earned?: number;
   distance?: number;
   group_delta?: number;
   game_delta?: number;

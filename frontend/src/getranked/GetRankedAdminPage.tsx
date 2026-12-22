@@ -20,6 +20,7 @@ import {
   type GetRankedListFilter,
 } from "./api";
 import { GetRankedError } from "./GetRankedBits";
+import "./getranked.css";
 import { TOPIC_TEXT_MAX } from "./getrankedUi";
 import type { GetRankedTopicAdmin } from "./types";
 
@@ -32,7 +33,7 @@ function topicStatsLine(t: GetRankedTopicAdmin): string {
     t.is_active ? null : "inactive",
     `shown ${t.times_shown}`,
     `skipped ${t.times_skipped}`,
-    `👎 ${t.downvote_count}`,
+    `⚠️ ${t.downvote_count}`,
     `match ${match}`,
   ]
     .filter(Boolean)
@@ -118,6 +119,7 @@ export default function GetRankedAdminPage() {
         <PondButton
           size="sm"
           variant="outline"
+          className="getranked-button-outline"
           disabled={busy}
           onClick={() =>
             void withBusy(async () => {
@@ -133,19 +135,20 @@ export default function GetRankedAdminPage() {
   }
 
   return (
-    <Stack flex="1" minH="full" gap="0" {...fullBleedStackProps}>
-      <Box flex="1" bg="bg" px={0} py="2">
-        <Box {...APP_SHELL_TRAY_PROPS} maxW="4xl">
+    <Stack flex="1" minH="full" gap="0" className="getranked-lab" {...fullBleedStackProps}>
+      <Box flex="1" className="getranked-lab__canvas" bg="bg" px={0} py="2">
+        <Box {...APP_SHELL_TRAY_PROPS} className="getranked-lab__tray" maxW="4xl">
           <Stack gap="3" p="2">
             <HStack justify="space-between" flexWrap="wrap" gap="2">
               <Heading size="lg">Get Ranked! admin</Heading>
-              <PondButton asChild size="sm" variant="outline">
+              <PondButton asChild size="sm" variant="outline"
+          className="getranked-button-outline">
                 <RouterLink to="/getranked">Back to game</RouterLink>
               </PondButton>
             </HStack>
             <GetRankedError message={error} />
             {info ? (
-              <Text fontSize={APP_TEXT_SIZES.helper} color="lilypad.solid">
+              <Text className="getranked-success" fontSize={APP_TEXT_SIZES.helper} color="lilypad.solid">
                 {info}
               </Text>
             ) : null}
@@ -184,7 +187,8 @@ export default function GetRankedAdminPage() {
                         </option>
                       ))}
                     </PondNativeSelect>
-                    <PondButton size="sm" variant="outline" onClick={() => void reload()}>
+                    <PondButton size="sm" variant="outline"
+          className="getranked-button-outline" onClick={() => void reload()}>
                       Refresh
                     </PondButton>
                   </HStack>
@@ -243,7 +247,7 @@ export default function GetRankedAdminPage() {
                       <HStack key={t.id} py="2" gap="2" flexWrap="wrap" justify="space-between">
                         <Stack gap="0" flex="1" minW="10rem">
                           <Text fontWeight="semibold">{t.text}</Text>
-                          <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
+                          <Text className="getranked-score" fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
                             {topicStatsLine(t)}
                           </Text>
                         </Stack>
@@ -253,6 +257,7 @@ export default function GetRankedAdminPage() {
                           <PondButton
                             size="xs"
                             variant="outline"
+          className="getranked-button-outline"
                             disabled={busy}
                             onClick={() =>
                               void withBusy(async () => {
@@ -267,6 +272,7 @@ export default function GetRankedAdminPage() {
                         <PondButton
                           size="xs"
                           variant="outline"
+          className="getranked-button-outline"
                           disabled={busy}
                           onClick={() =>
                             void withBusy(async () => {

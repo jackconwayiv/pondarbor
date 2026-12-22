@@ -144,19 +144,6 @@ export default function GetRankedPlayPage() {
     }, SHARED_RANKING_DEBOUNCE_MS);
   }
 
-  async function skipCard(topicId: number, currentIds: number[]) {
-    const before = new Set(session?.state.cards.map((c) => c.topic_id) ?? []);
-    const next = await act({ type: "skip_card", topic_id: topicId });
-    if (!next) return;
-    const added = next.state.cards.find((c) => !before.has(c.topic_id));
-    if (added) {
-      setPrivateDraft({
-        key: cardsKeyFor(next),
-        ids: currentIds.map((id) => (id === topicId ? added.topic_id : id)),
-      });
-    }
-  }
-
   if (!playerToken || fatal) {
     return (
       <GetRankedShell>
@@ -201,7 +188,7 @@ export default function GetRankedPlayPage() {
     <GetRankedCard>
       <HStack justify="space-between" align="flex-start" gap="2">
         <Stack gap="0" flex="1" minW={0}>
-          <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
+          <Text className="getranked-label" fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
             {status === "ended" ? "" : `Round ${state.round} / ${state.round_count} · `}
             {MODE_LABELS[state.mode]}
             {scoreLine}
@@ -217,6 +204,7 @@ export default function GetRankedPlayPage() {
         <PondButton
           size="sm"
           variant="outline"
+          className="getranked-button-outline"
           aria-label="How to play"
           onClick={() => setHelpOpen((o) => !o)}
         >
@@ -259,14 +247,15 @@ export default function GetRankedPlayPage() {
         <PondButton
           size="xs"
           variant="ghost"
+          className="getranked-button-ghost"
           colorPalette="gray"
-          aria-label={done ? `Downvoted ${card.text}` : `Downvote ${card.text}`}
-          title={done ? "Downvoted" : "Downvote this topic"}
+          aria-label={done ? `Flagged ${card.text}` : `Flag ${card.text}`}
+          title={done ? "Flagged for review. The card stays in this round." : "Flag this topic for review. It stays in this round."}
           disabled={busy || done || you.paused}
           opacity={done ? 0.5 : 1}
           onClick={() => void act({ type: "downvote_card", topic_id: card.topic_id })}
         >
-          👎
+          ⚠️
         </PondButton>
       );
     };
@@ -279,7 +268,7 @@ export default function GetRankedPlayPage() {
           const done = subject || !collab ? ps?.submitted : ps?.confirmed;
           const active = state.active_player_ids.includes(p.id);
           return (
-            <HStack key={p.id} gap="2" opacity={active ? 1 : 0.5}>
+            <HStack key={p.id} className="getranked-observation" gap="2" opacity={active ? 1 : 0.5}>
               <GetRankedAvatar player={p} size="1.5rem" />
               <Text flex="1" fontSize={APP_TEXT_SIZES.helper} truncate>
                 {p.display_name}
@@ -287,7 +276,11 @@ export default function GetRankedPlayPage() {
                 {subject ? " · Subject" : ""}
                 {active ? "" : " · paused"}
               </Text>
-              <Text fontSize={APP_TEXT_SIZES.helper} color={done ? "lilypad.solid" : "fg.muted"}>
+              <Text
+                className={`getranked-status-text${done ? " getranked-status-text--done" : ""}`}
+                fontSize={APP_TEXT_SIZES.helper}
+                color={done ? "lilypad.solid" : "fg.muted"}
+              >
                 {done
                   ? subject || !collab
                     ? "Ranked ✓"
@@ -339,6 +332,7 @@ export default function GetRankedPlayPage() {
               {you.can_unconfirm ? (
                 <PondButton
                   variant="outline"
+          className="getranked-button-outline"
                   disabled={busy || you.paused}
                   onClick={() => void act({ type: "unconfirm_shared_ranking" })}
                 >
@@ -370,7 +364,8 @@ export default function GetRankedPlayPage() {
               ) : (
                 <>
                   Guess how <b>{subjectName}</b> ranked these, best on top. +1 for each card in the
-                  right spot, −1 for each miss.
+                  right spot, −1 for each miss, and +1 for each neighboring pair that matches the
+                  Subject&apos;s neighboring order.
                 </>
               )}
             </Text>
@@ -378,34 +373,11 @@ export default function GetRankedPlayPage() {
               cards={orderCards(state.cards, privateIds)}
               disabled={!you.can_submit_ranking || you.paused}
               onReorder={(ids) => setPrivateDraft({ key: cardsKey, ids })}
-              renderActions={(card) =>
-                isSubject ? (
-                  you.can_skip_card ? (
-                    <PondButton
-                      size="xs"
-                      variant="outline"
-                      title="Swap this card for a new one (once per round)"
-                      disabled={busy || you.paused}
-                      onClick={() => void skipCard(card.topic_id, privateIds)}
-                    >
-                      Swap
-                    </PondButton>
-                  ) : null
-                ) : (
-                  downvoteAction(card)
-                )
-              }
+              renderActions={downvoteAction}
             />
-            {isSubject && state.skipped_topic ? (
-              <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
-                Swapped out: {state.skipped_topic.text}
-              </Text>
-            ) : null}
-            {isSubject && you.can_skip_card ? (
-              <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
-                You can swap one card this round. Swapping resets everyone&apos;s rankings.
-              </Text>
-            ) : null}
+            <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
+              ⚠️ flags a topic for review. The card stays in this round.
+            </Text>
             {you.can_submit_ranking ? (
               <PondButton
                 alignSelf="flex-start"
@@ -449,9 +421,12 @@ export default function GetRankedPlayPage() {
         const tones = matchTones(guess, last.subject_ranking);
         reveal = (
           <Stack gap="3">
-            <GetRankedBanner tone={(last.matches ?? 0) > (last.misses ?? 0) ? "success" : "info"}>
-              {last.matches ?? 0} match{last.matches === 1 ? "" : "es"} (+{last.group_delta ?? 0}{" "}
-              group) · {last.misses ?? 0} miss{last.misses === 1 ? "" : "es"} (+
+            <GetRankedBanner tone={(last.group_delta ?? 0) > (last.game_delta ?? 0) ? "success" : "info"}>
+              {last.matches ?? 0} exact match{last.matches === 1 ? "" : "es"} ·{" "}
+              {last.consecutive_pairs ?? 0} matching neighboring{" "}
+              {(last.consecutive_pairs ?? 0) === 1 ? "pair" : "pairs"} ·{" "}
+              {last.earned ?? last.matches ?? 0} of 9 (+{last.group_delta ?? 0} group) ·{" "}
+              {last.misses ?? 0} {(last.misses ?? 0) === 1 ? "miss" : "misses"} (+
               {last.game_delta ?? 0} game)
             </GetRankedBanner>
             <Text fontSize={APP_TEXT_SIZES.body} fontWeight="semibold">
@@ -464,6 +439,10 @@ export default function GetRankedPlayPage() {
                 t === "miss" && guess[i] != null ? `Group guessed: ${byId.get(guess[i]) ?? "?"}` : null,
               )}
             />
+            <Text fontSize={APP_TEXT_SIZES.body} fontWeight="semibold">
+              Group&apos;s ranking
+            </Text>
+            <RankedReadout cards={orderCards(last.cards, guess)} tones={matchTones(guess, last.subject_ranking)} />
             <Text fontSize={APP_TEXT_SIZES.body}>
               Group <b>{last.group_points ?? state.group_points ?? 0}</b> – Game{" "}
               <b>{last.game_points ?? state.game_points ?? 0}</b>
@@ -473,32 +452,28 @@ export default function GetRankedPlayPage() {
       } else {
         const guesses = [...(last.guesses ?? [])].sort((a, b) => b.delta - a.delta);
         const mine = guesses.find((g) => g.player_id === you?.player_id);
-        const tones = mine ? matchTones(mine.ranking, last.subject_ranking) : undefined;
         const standings = [...players].sort((a, b) => b.score - a.score);
         reveal = (
           <Stack gap="3">
             {mine ? (
               <GetRankedBanner tone={mine.delta > 0 ? "success" : mine.delta < 0 ? "warning" : "info"}>
-                You matched {mine.matches} of {last.subject_ranking.length} ({signed(mine.delta)})
+                You matched {mine.matches} of {last.subject_ranking.length} slots and{" "}
+                {mine.consecutive_pairs ?? 0} neighboring{" "}
+                {(mine.consecutive_pairs ?? 0) === 1 ? "pair" : "pairs"} ({signed(mine.delta)} this round,{" "}
+                {mine.earned ?? mine.matches} of 9 earned)
+              </GetRankedBanner>
+            ) : isSubject ? (
+              <GetRankedBanner tone="info">
+                Here is where each guess landed against your ranking.
               </GetRankedBanner>
             ) : null}
             <Text fontSize={APP_TEXT_SIZES.body} fontWeight="semibold">
               {lastSubjectName}&apos;s ranking
             </Text>
-            <RankedReadout
-              cards={subjectCards}
-              tones={tones}
-              notes={
-                mine && tones
-                  ? tones.map((t, i) =>
-                      t === "miss" ? `You guessed: ${byId.get(mine.ranking[i]) ?? "?"}` : null,
-                    )
-                  : undefined
-              }
-            />
-            <Stack gap="1">
+            <RankedReadout cards={subjectCards} />
+            <Stack gap="3">
               <Text fontSize={APP_TEXT_SIZES.body} fontWeight="semibold">
-                This round
+                Guesses
               </Text>
               {guesses.length === 0 ? (
                 <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
@@ -506,18 +481,28 @@ export default function GetRankedPlayPage() {
                 </Text>
               ) : null}
               {guesses.map((g) => (
-                <HStack key={g.player_id} gap="2">
-                  <Text flex="1" fontSize={APP_TEXT_SIZES.helper} truncate>
-                    {playerName(players, g.player_id)}
-                    {g.player_id === you?.player_id ? " (you)" : ""}
-                  </Text>
+                <Stack key={g.player_id} gap="1">
+                  <HStack gap="2">
+                    <Text flex="1" fontSize={APP_TEXT_SIZES.body} fontWeight="semibold" truncate>
+                      {playerName(players, g.player_id)}
+                      {g.player_id === you?.player_id ? " (you)" : ""}
+                    </Text>
+                    <Text className="getranked-score" fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
+                      {g.earned ?? g.matches} of 9
+                    </Text>
+                    <Text className="getranked-score" fontSize={APP_TEXT_SIZES.helper} fontWeight="semibold" minW="2.5rem" textAlign="right">
+                      {signed(g.delta)}
+                    </Text>
+                  </HStack>
                   <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
-                    {g.matches}/{last.subject_ranking.length}
+                    {g.matches} exact · {g.consecutive_pairs ?? 0} neighboring{" "}
+                    {(g.consecutive_pairs ?? 0) === 1 ? "pair" : "pairs"}
                   </Text>
-                  <Text fontSize={APP_TEXT_SIZES.helper} fontWeight="semibold" minW="2.5rem" textAlign="right">
-                    {signed(g.delta)}
-                  </Text>
-                </HStack>
+                  <RankedReadout
+                    cards={orderCards(last.cards, g.ranking)}
+                    tones={matchTones(g.ranking, last.subject_ranking)}
+                  />
+                </Stack>
               ))}
             </Stack>
             <Stack gap="1">
@@ -530,7 +515,7 @@ export default function GetRankedPlayPage() {
                   <Text flex="1" fontSize={APP_TEXT_SIZES.helper} truncate>
                     {p.display_name}
                   </Text>
-                  <Text fontSize={APP_TEXT_SIZES.helper} fontWeight="semibold">
+                  <Text className="getranked-score" fontSize={APP_TEXT_SIZES.helper} fontWeight="semibold">
                     {p.score}
                   </Text>
                 </HStack>
@@ -542,7 +527,7 @@ export default function GetRankedPlayPage() {
     }
 
     body = (
-      <GetRankedCard>
+        <GetRankedCard className="getranked-reveal">
         <Stack gap="3">
           {reveal}
           {you?.can_advance ? (
@@ -579,7 +564,7 @@ export default function GetRankedPlayPage() {
             {final.outcome === "win" ? "🎉" : final.outcome === "tie" ? "🤝" : "🤖"}
           </Text>
           <Heading size="lg">{collabOutcomeLabel(final.outcome)}</Heading>
-          <Text fontSize="xl" fontWeight="bold">
+          <Text className="getranked-score" fontSize="xl" fontWeight="bold">
             Group {final.group_points ?? 0} – Game {final.game_points ?? 0}
           </Text>
         </Stack>
@@ -612,6 +597,7 @@ export default function GetRankedPlayPage() {
                     {s.display_name}
                   </Text>
                   <Stack
+                    className={`getranked-podium${idx === 0 ? " getranked-podium--first" : ""}`}
                     w="full"
                     h={heights[idx]}
                     bg={idx === 0 ? "lilypad.subtle" : "bg.muted"}
@@ -625,7 +611,7 @@ export default function GetRankedPlayPage() {
                     <Text fontSize="xl" aria-hidden>
                       {PODIUM_MEDALS[idx]}
                     </Text>
-                    <Text fontWeight="bold">{s.score}</Text>
+                    <Text className="getranked-score" fontWeight="bold">{s.score}</Text>
                   </Stack>
                 </Stack>
               );
@@ -644,7 +630,7 @@ export default function GetRankedPlayPage() {
                 <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
                   off by {s.rank_distance}
                 </Text>
-                <Text fontSize={APP_TEXT_SIZES.helper} fontWeight="semibold" minW="2.5rem" textAlign="right">
+                <Text className="getranked-score" fontSize={APP_TEXT_SIZES.helper} fontWeight="semibold" minW="2.5rem" textAlign="right">
                   {s.score}
                 </Text>
               </HStack>

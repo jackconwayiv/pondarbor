@@ -20,9 +20,9 @@ HEAD_TO_HEAD_ROUND_COUNT = 6
 
 CARDS_PER_ROUND = 5
 
-# Competitive / head-to-head guesser scoring per card.
+# Points for each card placed in the Subject's exact position. Correct sequential runs
+# add their length. No mode assigns negative points.
 MATCH_POINTS = 1
-MISS_POINTS = -1
 
 # Collaborative final outcomes (group points vs. game points).
 OUTCOME_WIN = "win"

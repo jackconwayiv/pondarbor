@@ -119,28 +119,60 @@ def rank_distance(guess: list[int], subject: list[int]) -> int:
     return sum(abs(i - pos[tid]) for i, tid in enumerate(guess) if tid in pos)
 
 
-def count_consecutive_pairs(guess: list[int], subject: list[int]) -> int:
-    """Adjacent pairs in the guess that are also adjacent, in the same order, for the Subject."""
+def sequential_runs(guess: list[int], subject: list[int]) -> list[tuple[int, int]]:
+    """Maximal runs of 2+ cards that are next to each other in the guess and next to each
+    other, in the same order, in the Subject's ranking. Returns inclusive (start, end) indexes."""
     subject_next = {subject[i]: subject[i + 1] for i in range(len(subject) - 1)}
-    return sum(
-        1
-        for i in range(len(guess) - 1)
-        if subject_next.get(guess[i]) == guess[i + 1]
-    )
+    runs: list[tuple[int, int]] = []
+    start = 0
+    for i in range(len(guess)):
+        linked = i < len(guess) - 1 and subject_next.get(guess[i]) == guess[i + 1]
+        if linked:
+            continue
+        if i - start + 1 >= 2:
+            runs.append((start, i))
+        start = i + 1
+    return runs
+
+
+def run_lengths(guess: list[int], subject: list[int]) -> list[int]:
+    return [end - start + 1 for start, end in sequential_runs(guess, subject)]
 
 
 def score_guess(guess: list[int], subject: list[int]) -> dict:
     matches = count_matches(guess, subject)
     misses = len(subject) - matches
-    consecutive = count_consecutive_pairs(guess, subject)
+    lengths = run_lengths(guess, subject)
+    run_points = sum(lengths)
+    earned = matches * constants.MATCH_POINTS + run_points
     return {
         "matches": matches,
         "misses": misses,
-        "consecutive_pairs": consecutive,
-        "earned": matches + consecutive,
+        "run_lengths": lengths,
+        "run_points": run_points,
+        "earned": earned,
         "distance": rank_distance(guess, subject),
-        "delta": matches * constants.MATCH_POINTS + misses * constants.MISS_POINTS + consecutive,
+        "delta": earned,
+        "nailed_it": bool(subject) and matches == len(subject) and len(guess) == len(subject),
     }
+
+
+def subject_ranks_first(session: GetRankedSession, state: dict | None = None) -> bool:
+    """Collaborative and competitive tables: guessers wait until the Subject locks in."""
+    return session_mode(session, state) != constants.MODE_HEAD_TO_HEAD
+
+
+def subject_has_submitted(state: dict) -> bool:
+    subject_id = state.get("subject_player_id")
+    return subject_id is not None and int(subject_id) in submitted_ids(state)
+
+
+def guessers_waiting_for_subject(session: GetRankedSession, state: dict) -> bool:
+    return (
+        session.status == Status.RANKING
+        and subject_ranks_first(session, state)
+        and not subject_has_submitted(state)
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -294,9 +326,7 @@ def _bump_topic_accuracy(per_card: dict[int, tuple[int, int]]) -> None:
         GetRankedTopic.objects.filter(id=tid).update(
             match_count=F("match_count") + matches,
             miss_count=F("miss_count") + misses,
-            points_total=F("points_total")
-            + matches * constants.MATCH_POINTS
-            + misses * constants.MISS_POINTS,
+            points_total=F("points_total") + matches * constants.MATCH_POINTS,
         )
 
 
@@ -337,8 +367,10 @@ def resolve_round(session: GetRankedSession, state: dict, players: list[GetRanke
                 "shared_ranking": shared,
                 "matches": scored["matches"],
                 "misses": scored["misses"],
-                "consecutive_pairs": scored["consecutive_pairs"],
+                "run_lengths": scored["run_lengths"],
+                "run_points": scored["run_points"],
                 "earned": scored["earned"],
+                "nailed_it": scored["nailed_it"],
                 "distance": scored["distance"],
                 "group_delta": scored["earned"],
                 "game_delta": scored["misses"],
@@ -555,9 +587,14 @@ def public_state(session: GetRankedSession, players: list[GetRankedPlayer]) -> d
         ),
         "next_actor_player_id": next_actor,
         "is_final_round": bool(is_final),
-        "cards": list(state.get("cards") or []) if in_game else [],
+        "cards": (
+            list(state.get("cards") or [])
+            if in_game and not guessers_waiting_for_subject(session, state)
+            else []
+        ),
         "skip_used": bool(state.get("skip_used")) if in_game else False,
         "skipped_topic": state.get("skipped_topic") if in_game else None,
+        "waiting_for_subject": guessers_waiting_for_subject(session, state),
         "guesser_ids": sorted(guesser_ids),
         "submitted_player_ids": sorted(submitted),
         "confirmed_player_ids": sorted(confirmed),
@@ -589,6 +626,21 @@ def hand_view(
     is_guesser = in_game and not is_subject
     has_submitted = ranking_open and player.id in submitted_ids(state)
     confirmed = ranking_open and collab and player.id in shared_confirmed_ids(state)
+    waiting_for_subject = guessers_waiting_for_subject(session, state)
+    guesser_blocked = waiting_for_subject and is_guesser
+    subject_locked = (
+        ranking_open
+        and is_subject
+        and subject_ranks_first(session, state)
+        and has_submitted
+    )
+    if is_subject and waiting_for_subject:
+        base["cards"] = list(state.get("cards") or [])
+    if guesser_blocked:
+        base["cards"] = []
+
+    guesser_can_rank = is_guesser and not collab and not guesser_blocked
+    collab_guesser_can_act = ranking_open and collab and is_guesser and not guesser_blocked
 
     you: dict = {
         "player_id": player.id,
@@ -597,18 +649,23 @@ def hand_view(
         "my_ranking": rankings(state).get(str(player.id)) if ranking_open else None,
         "has_submitted": has_submitted,
         "shared_ranking": (
-            list(state.get("shared_ranking") or []) if collab and is_guesser and ranking_open else None
+            list(state.get("shared_ranking") or [])
+            if collab and is_guesser and ranking_open and not guesser_blocked
+            else None
         ),
         "confirmed": confirmed,
-        "can_submit_ranking": bool(ranking_open and (is_subject or (is_guesser and not collab))),
-        "can_edit_shared_ranking": bool(ranking_open and collab and is_guesser),
-        "can_confirm": bool(ranking_open and collab and is_guesser and not confirmed),
-        "can_unconfirm": bool(ranking_open and collab and is_guesser and confirmed),
+        "waiting_for_subject": guesser_blocked,
+        "can_submit_ranking": bool(
+            ranking_open and ((is_subject and not subject_locked) or guesser_can_rank)
+        ),
+        "can_edit_shared_ranking": bool(collab_guesser_can_act),
+        "can_confirm": bool(collab_guesser_can_act and not confirmed),
+        "can_unconfirm": bool(collab_guesser_can_act and confirmed),
         "can_skip_card": bool(ranking_open and is_subject and not state.get("skip_used")),
         "my_downvoted_topic_ids": (
             list((state.get("downvotes") or {}).get(str(player.id)) or []) if in_game else []
         ),
-        "can_downvote": bool(ranking_open),
+        "can_downvote": bool(ranking_open and not guesser_blocked),
         "can_advance": bool(status == Status.REVEAL and base["next_actor_player_id"] == player.id),
         "advance_label": "Finish" if base["is_final_round"] else "Next Round",
     }

@@ -33,11 +33,11 @@ export const MODE_LABELS: Record<GetRankedMode, string> = {
 
 export const MODE_BLURBS: Record<GetRankedMode, string> = {
   collaborative:
-    "Guessers build one shared ranking together. Each match scores for the group; each miss scores for the game.",
+    "Guessers build one shared ranking together after the Subject locks in. The group scores 1 point per card in the right spot and the length of each correct run of 2 or more cards. Each card in the wrong position scores 1 point for the game.",
   competitive:
-    "Every guesser ranks privately. +1 per card in the right spot, −1 per miss, and +1 per matching neighboring pair. Highest total wins.",
+    "Every guesser ranks privately after the Subject locks in. +1 per card in the right spot, and each correct run of 2 or more cards adds its length. Highest total wins.",
   head_to_head:
-    "Two players take turns as the Subject, 3 times each (6 rounds). +1 per match, −1 per miss, and +1 per matching neighboring pair.",
+    "Two players take turns as the Subject, 3 times each (6 rounds). +1 per card in the right spot, and each correct run of 2 or more cards adds its length.",
 };
 
 export function collabOutcomeLabel(outcome: GetRankedCollabOutcome | "" | null | undefined): string {
@@ -96,6 +96,19 @@ export function orderCards(cards: GetRankedCard[], ranking: number[] | null | un
   return [...ordered, ...cards.filter((c) => !seen.has(c.topic_id))];
 }
 
+export const WAITING_SUGGESTIONS = [
+  "rank your favorite pizza toppings in your head",
+  "decide which season you like best, and why",
+  "pick the snack you would bring on a long trip",
+  "think of a song you would happily hear twice in a row",
+  "choose between a beach day and a mountain day",
+  "remember the last meal that surprised you",
+];
+
+export function waitingSuggestion(round: number): string {
+  return WAITING_SUGGESTIONS[Math.max(0, round - 1) % WAITING_SUGGESTIONS.length];
+}
+
 export function sameOrder(a: number[], b: number[]): boolean {
   return a.length === b.length && a.every((v, i) => v === b[i]);
 }
@@ -104,6 +117,9 @@ export const RULES_HELP = [
   "Each round one player is the Subject and the rest are guessers.",
   "Five topic cards are dealt. The Subject secretly ranks them from 1 (best) to 5 (worst).",
   "Guessers try to match the Subject's order. Drag cards to reorder.",
-  "Each card in the same slot scores 1 point. Each pair of neighboring cards that is also neighboring, in the same order, in the Subject's ranking scores 1 extra point. A guess can earn up to 9 points.",
+  "In games with more than 2 players, the Subject locks in their ranking before the guessers rank.",
+  "Each card in the same slot scores 1 point. Each run of 2 or more cards that are next to each other in the guess and next to each other, in the same order, in the Subject's ranking adds points equal to the length of that run. A guess can earn up to 10 points. There are no negative points.",
+  "On the reveal, green cards are in the exact position, yellow cards are in the wrong position but part of a correct run, and red cards are wrong.",
+  "A guess with all 5 cards in the exact position earns Nailed It!",
   "Anyone can flag a topic with ⚠️ for review. Flagging does not remove the card from the round.",
 ].join("\n");

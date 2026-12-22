@@ -51,7 +51,7 @@ export function GetRankedLifetimeStatsGrid({ stats }: { stats: GetRankedLifetime
         <SectionHeading>You</SectionHeading>
         <StatRow label="Points scored" value={stats.points_scored} />
         <StatRow label="Total rank distance" value={stats.rank_distance_total} />
-        <StatRow label="Topic proposals approved" value={stats.topics_proposed_approved} />
+        <StatRow label="Approved Topic Proposals" value={stats.topics_proposed_approved} />
       </Stack>
     </SimpleGrid>
   );

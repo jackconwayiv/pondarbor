@@ -40,6 +40,8 @@ from getranked.gameplay import (
     session_mode,
     shared_confirmed_ids,
     start_game,
+    subject_ranks_first,
+    guessers_waiting_for_subject,
     table_blocked,
     validate_ranking,
 )
@@ -452,6 +454,14 @@ def _act_submit_ranking(session, state, actor, data, **_):
         return _bad("Rankings can only be submitted while ranking is open.")
     if is_collaborative(session, state) and not _is_subject(state, actor):
         return _bad("In collaborative mode, guessers build the shared ranking together.")
+    if not _is_subject(state, actor) and guessers_waiting_for_subject(session, state):
+        return _bad("Wait for the Subject to lock in their ranking.")
+    if (
+        _is_subject(state, actor)
+        and subject_ranks_first(session, state)
+        and str(actor.id) in (state.get("rankings") or {})
+    ):
+        return _bad("Your ranking is locked in and cannot be changed.")
     try:
         ranking = validate_ranking(state, data.get("ranking"))
     except ValueError as exc:
@@ -467,6 +477,8 @@ def _require_collab_guesser(session, state, actor) -> Response | None:
         return _bad("The shared ranking is only used in collaborative mode.")
     if _is_subject(state, actor):
         return _bad("The Subject ranks privately this round.", 403)
+    if guessers_waiting_for_subject(session, state):
+        return _bad("Wait for the Subject to lock in their ranking.")
     return None
 
 
@@ -512,6 +524,8 @@ def _act_skip_card(session, state, actor, data, **_):
         return _bad("Only the Subject can skip a card.", 403)
     if state.get("skip_used"):
         return _bad("You already skipped a card this round.")
+    if subject_ranks_first(session, state) and str(actor.id) in (state.get("rankings") or {}):
+        return _bad("Your ranking is locked in, so the cards cannot be changed.")
     if data.get("topic_id") is None:
         return _bad("topic_id is required.")
     topic_id = int(data["topic_id"])
@@ -527,6 +541,8 @@ def _act_downvote_card(session, state, actor, data, **_):
         return _bad("There are no cards to downvote right now.")
     if data.get("topic_id") is None:
         return _bad("topic_id is required.")
+    if not _is_subject(state, actor) and guessers_waiting_for_subject(session, state):
+        return _bad("Wait for the Subject to lock in their ranking.")
     topic_id = int(data["topic_id"])
     if topic_id not in card_ids(state):
         return _bad("That card is not on the table.")

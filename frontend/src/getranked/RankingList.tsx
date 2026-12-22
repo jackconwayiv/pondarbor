@@ -34,6 +34,7 @@ import {
   TONE_START_MS,
   useFlipMotion,
   type RevealMotion,
+  type RevealTone,
 } from "./getrankedRevealAnimation";
 import type { GetRankedCard } from "./types";
 
@@ -236,7 +237,55 @@ export default function RankingList({
   );
 }
 
-/** Read-only ranked list with optional per-slot match/miss tones and a note under each row. */
+const REVEAL_TONE_STYLES: Record<RevealTone, { bg: string; border: string }> = {
+  match: { bg: "#cfe3c4", border: "#4f7046" },
+  run: { bg: "#f3e3a6", border: "#b08d2e" },
+  miss: { bg: "#ecc5bd", border: "#9a4a40" },
+};
+
+const REVEAL_NEUTRAL = { bg: "#eeeae1", border: "#b9b6ad" };
+
+function RevealIcon({ tone }: { tone: RevealTone }) {
+  if (tone === "run") return null;
+  if (tone === "match") {
+    return (
+      <Box
+        as="span"
+        className="getranked-result-icon getranked-result-icon--match"
+        role="img"
+        aria-label="Correct"
+        title="Correct"
+      >
+        <svg viewBox="0 0 24 24" width="1.35rem" height="1.35rem" aria-hidden>
+          <path
+            d="M5 12.5l4.5 4.5L19 7.5"
+            fill="none"
+            stroke="#2f6b32"
+            strokeWidth="3"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      </Box>
+    );
+  }
+  return (
+    <Box
+      as="span"
+      className="getranked-result-icon getranked-result-icon--miss"
+      role="img"
+      aria-label="Incorrect"
+      title="Incorrect"
+    >
+      <svg viewBox="0 0 24 24" width="1.35rem" height="1.35rem" aria-hidden>
+        <circle cx="12" cy="12" r="8.5" fill="none" stroke="#a3342b" strokeWidth="2.5" />
+        <path d="M6.2 17.8L17.8 6.2" stroke="#a3342b" strokeWidth="2.5" strokeLinecap="round" />
+      </svg>
+    </Box>
+  );
+}
+
+/** Read-only ranked list for the reveal, with optional result colors and a note under each row. */
 export function RankedReadout({
   cards,
   tones,
@@ -246,13 +295,13 @@ export function RankedReadout({
   pairStarts,
 }: {
   cards: GetRankedCard[];
-  tones?: ("match" | "miss" | undefined)[];
+  tones?: (RevealTone | undefined)[];
   notes?: (ReactNode | null)[];
   /** Reveal sequence state. Omit to show the list without animation. */
   motion?: RevealMotion;
-  /** The Subject's ranking settles first; guesses follow and show Match and Miss. */
+  /** The Subject's ranking settles first; guesses follow and show their result colors. */
   role?: "subject" | "guess";
-  /** For each slot, whether it and the next slot form a matching neighboring pair. */
+  /** For each slot, whether it and the next slot belong to a correct sequential run. */
   pairStarts?: boolean[];
 }) {
   const animate = !!motion?.animate;
@@ -263,10 +312,10 @@ export function RankedReadout({
       className={`getranked-readout-list${animate ? " getranked-readout-list--animate" : ""}${listHidden ? " getranked-readout-list--pending" : ""}`}
     >
       {cards.map((card, index) => {
-        const slot = rankSlotStyle(index, cards.length);
-        const tone = tones?.[index];
+        const tone = role === "guess" ? tones?.[index] : undefined;
         const toneShown = !tone || !animate || motion.toneVisible(index);
         const shownTone = toneShown ? tone : undefined;
+        const slot = shownTone ? REVEAL_TONE_STYLES[shownTone] : REVEAL_NEUTRAL;
         const rowHidden = animate && role === "subject" && !motion.subjectVisible(index);
         const pair = !!pairStarts?.[index];
         const classes = [
@@ -301,17 +350,13 @@ export function RankedReadout({
           bg={slot.bg}
           color="gray.900"
           borderWidth={shownTone ? "2px" : "1px"}
-          borderColor={
-            shownTone === "match"
-              ? "green.700"
-              : shownTone === "miss"
-                ? "red.600"
-                : slot.border
-          }
+          borderColor={slot.border}
           borderRadius="lg"
-          align="flex-start"
+          align="center"
+          position="relative"
+          data-tone={shownTone}
         >
-          <GetRankedRankBadge rank={index + 1} tone={shownTone} count={cards.length} />
+          <GetRankedRankBadge rank={index + 1} count={cards.length} neutral />
           <Stack gap="0" flex="1" minW={0}>
             <Text fontSize={APP_TEXT_SIZES.body} fontWeight="semibold">
               {card.text}
@@ -322,14 +367,10 @@ export function RankedReadout({
               </Text>
             ) : null}
           </Stack>
-          {shownTone ? (
-            <Text
-              className={`getranked-tone${animate ? " getranked-tone--in" : ""}`}
-              fontSize={APP_TEXT_SIZES.helper}
-              fontWeight="semibold"
-            >
-              {shownTone === "match" ? "Match" : "Miss"}
-            </Text>
+          {shownTone && shownTone !== "run" ? (
+            <Box className={animate ? "getranked-tone--in" : ""} display="inline-flex" flexShrink={0}>
+              <RevealIcon tone={shownTone} />
+            </Box>
           ) : null}
         </HStack>
         );

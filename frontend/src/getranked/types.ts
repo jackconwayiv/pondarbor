@@ -40,9 +40,11 @@ export type GetRankedGuessResult = {
   matches: number;
   misses: number;
   distance: number;
-  consecutive_pairs?: number;
+  run_lengths?: number[];
+  run_points?: number;
   earned?: number;
   delta: number;
+  nailed_it?: boolean;
 };
 
 export type GetRankedRoundResult = {
@@ -57,8 +59,10 @@ export type GetRankedRoundResult = {
   shared_ranking?: number[];
   matches?: number;
   misses?: number;
-  consecutive_pairs?: number;
+  run_lengths?: number[];
+  run_points?: number;
   earned?: number;
+  nailed_it?: boolean;
   distance?: number;
   group_delta?: number;
   game_delta?: number;
@@ -128,6 +132,7 @@ export type GetRankedYouState = {
   has_submitted: boolean;
   shared_ranking: number[] | null;
   confirmed: boolean;
+  waiting_for_subject?: boolean;
   can_submit_ranking: boolean;
   can_edit_shared_ranking: boolean;
   can_confirm: boolean;
@@ -175,6 +180,7 @@ export type GetRankedGameState = {
   game_points: number | null;
   active_player_ids: number[];
   waiting_for_players: boolean;
+  waiting_for_subject?: boolean;
   min_active_players: number;
   players: Record<string, GetRankedPublicPlayerState>;
   last_round: GetRankedRoundResult | null;

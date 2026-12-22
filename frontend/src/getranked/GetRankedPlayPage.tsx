@@ -17,6 +17,7 @@ import {
   GetRankedBanner,
   GetRankedCard,
   GetRankedError,
+  GetRankedFlair,
   GetRankedShell,
 } from "./GetRankedBits";
 import { GetRankedLifetimeStatsGrid } from "./GetRankedLifetimeStatsPanel";
@@ -29,12 +30,17 @@ import {
   orderCards,
   playerName,
   sameOrder,
+  waitingSuggestion,
 } from "./getrankedUi";
 import { GetRankedProgressStatus } from "./GetRankedProgressStatus";
 import {
   PODIUM_RISE_MS,
   STANDINGS_START_MS,
   consecutivePairStarts,
+  isNailedIt,
+  revealTones,
+  runLengths,
+  runSummary,
   useFlipMotion,
   useResultsMotion,
   useRevealMotion,
@@ -62,8 +68,16 @@ function cardsKeyFor(session: GetRankedSessionState | null): string {
   return `${session.state.round}:${session.state.cards.map((c) => c.topic_id).join(",")}`;
 }
 
-function matchTones(guess: number[] | undefined, subject: number[]): ("match" | "miss")[] {
-  return subject.map((id, i) => (guess?.[i] === id ? "match" : "miss"));
+const GUESS_SCORING_TEXT =
+  "+1 for each card in the right spot, and each run of 2 or more cards in the Subject's order adds points equal to the length of that run.";
+
+function NailedItBadge({ show, pending }: { show: boolean; pending: boolean }) {
+  if (!show) return null;
+  return (
+    <span className={pending ? "getranked-pending" : "getranked-flair-wrap"}>
+      <GetRankedFlair>Nailed It!</GetRankedFlair>
+    </span>
+  );
 }
 
 export default function GetRankedPlayPage() {
@@ -226,13 +240,21 @@ export default function GetRankedPlayPage() {
   const header = (
     <GetRankedCard>
       <HStack justify="space-between" align="flex-start" gap="2">
-        <Stack gap="0" flex="1" minW={0}>
+        <Stack gap="1" flex="1" minW={0}>
+          <Heading as="h1" size="lg" className="getranked-game-title">
+            📊 Get Ranked!
+          </Heading>
           <Text className="getranked-label" fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
             {status === "ended" ? "" : `Round ${state.round} / ${state.round_count} · `}
             {MODE_LABELS[state.mode]}
             {scoreLine}
           </Text>
-          <Heading as="h1" size="md">
+          <Heading
+            as="h2"
+            size={status === "ranking" ? "2xl" : "md"}
+            className={status === "ranking" ? "getranked-subject-name" : undefined}
+            lineHeight="1.15"
+          >
             {status === "ended"
               ? "Game over"
               : isSubject
@@ -333,7 +355,23 @@ export default function GetRankedPlayPage() {
       </Stack>
     );
 
-    if (you.can_edit_shared_ranking || (collab && !isSubject)) {
+    if (you.waiting_for_subject) {
+      body = (
+        <GetRankedCard>
+          <Stack gap="3">
+            <Box className="getranked-marquee">
+              <Text className="getranked-marquee__prefix">
+                While you're waiting for {subjectName} to rank these, you could…
+              </Text>
+              <Text className="getranked-marquee__text">{waitingSuggestion(state.round)}</Text>
+            </Box>
+            <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
+              The cards appear once {subjectName} locks in a ranking.
+            </Text>
+          </Stack>
+        </GetRankedCard>
+      );
+    } else if (you.can_edit_shared_ranking || (collab && !isSubject)) {
       const serverShared = you.shared_ranking ?? dealIds;
       const sharedIds = sharedDraft?.key === cardsKey ? sharedDraft.ids : serverShared;
       const guesserCount = state.guesser_ids.length;
@@ -402,16 +440,14 @@ export default function GetRankedPlayPage() {
                 </>
               ) : (
                 <>
-                  Guess how <b>{subjectName}</b> ranked these, best on top. +1 for each card in the
-                  right spot, −1 for each miss, and +1 for each neighboring pair that matches the
-                  Subject&apos;s neighboring order.
+                  Guess how <b>{subjectName}</b> ranked these, best on top. {GUESS_SCORING_TEXT}
                 </>
               )}
             </Text>
             <RankingList
               cards={orderCards(state.cards, privateIds)}
               dealKey={cardsKey}
-              disabled={!you.can_submit_ranking || you.paused}
+              disabled={!you.can_submit_ranking || you.paused || (isSubject && you.has_submitted && state.mode !== "head_to_head")}
               onReorder={(ids) => setPrivateDraft({ key: cardsKey, ids })}
               renderActions={downvoteAction}
             />
@@ -429,8 +465,10 @@ export default function GetRankedPlayPage() {
             ) : null}
             {you.has_submitted ? (
               <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
-                {isSubject ? "Waiting for the guessers…" : "Waiting for everyone else…"} You can
-                still change your ranking until the round ends.
+                {isSubject ? "Waiting for the guessers…" : "Waiting for everyone else…"}{" "}
+                {isSubject && state.mode !== "head_to_head"
+                  ? "Your ranking is locked in and cannot be changed."
+                  : "You can still change your ranking until the round ends."}
               </Text>
             ) : null}
           </Stack>
@@ -466,16 +504,15 @@ export default function GetRankedPlayPage() {
 
       if (last.mode === "collaborative") {
         const guess = last.shared_ranking ?? [];
-        const tones = matchTones(guess, last.subject_ranking);
+        const groupNailed = last.nailed_it ?? isNailedIt(guess, last.subject_ranking);
         reveal = (
           <Stack gap="3">
             <div className={scoreSummaryClass}>
             <GetRankedBanner tone={(last.group_delta ?? 0) > (last.game_delta ?? 0) ? "success" : "info"}>
               {last.matches ?? 0} exact match{last.matches === 1 ? "" : "es"} ·{" "}
-              {last.consecutive_pairs ?? 0} matching neighboring{" "}
-              {(last.consecutive_pairs ?? 0) === 1 ? "pair" : "pairs"} ·{" "}
-              {last.earned ?? last.matches ?? 0} of 9 (+{last.group_delta ?? 0} group) ·{" "}
-              {last.misses ?? 0} {(last.misses ?? 0) === 1 ? "miss" : "misses"} (+
+              {runSummary(last.run_lengths ?? runLengths(guess, last.subject_ranking))} ·{" "}
+              {last.earned ?? last.matches ?? 0} of 10 (+{last.group_delta ?? 0} group) ·{" "}
+              {last.misses ?? 0} {(last.misses ?? 0) === 1 ? "card" : "cards"} in the wrong position (+
               {last.game_delta ?? 0} game)
             </GetRankedBanner>
             </div>
@@ -484,21 +521,26 @@ export default function GetRankedPlayPage() {
             </Text>
             <RankedReadout
               cards={subjectCards}
-              tones={tones}
               motion={revealMotion}
               role="subject"
-              notes={tones.map((t, i) =>
-                t === "miss" && guess[i] != null ? `Group guessed: ${byId.get(guess[i]) ?? "?"}` : null,
+              notes={last.subject_ranking.map((id, i) =>
+                guess[i] !== id && guess[i] != null ? `Group guessed: ${byId.get(guess[i]) ?? "?"}` : null,
               )}
             />
             <div className={guessSectionClass}>
-            <Text fontSize={APP_TEXT_SIZES.body} fontWeight="semibold">
-              Group&apos;s ranking
-            </Text>
+            <HStack gap="2" align="center" flexWrap="wrap">
+              <Text fontSize={APP_TEXT_SIZES.body} fontWeight="semibold">
+                Group&apos;s ranking
+              </Text>
+              <NailedItBadge
+                show={groupNailed}
+                pending={revealMotion.animate && !revealMotion.deltaVisible}
+              />
+            </HStack>
             </div>
             <RankedReadout
               cards={orderCards(last.cards, guess)}
-              tones={matchTones(guess, last.subject_ranking)}
+              tones={revealTones(guess, last.subject_ranking)}
               motion={revealMotion}
               pairStarts={consecutivePairStarts(guess, last.subject_ranking)}
             />
@@ -544,10 +586,9 @@ export default function GetRankedPlayPage() {
             <div className={scoreSummaryClass}>
             {mine ? (
               <GetRankedBanner tone={mine.delta > 0 ? "success" : mine.delta < 0 ? "warning" : "info"}>
-                You matched {mine.matches} of {last.subject_ranking.length} slots and{" "}
-                {mine.consecutive_pairs ?? 0} neighboring{" "}
-                {(mine.consecutive_pairs ?? 0) === 1 ? "pair" : "pairs"} ({signed(mine.delta)} this round,{" "}
-                {mine.earned ?? mine.matches} of 9 earned)
+                You matched {mine.matches} of {last.subject_ranking.length} slots, with{" "}
+                {runSummary(mine.run_lengths ?? runLengths(mine.ranking, last.subject_ranking))} (
+                {signed(mine.delta)} this round, {mine.earned ?? mine.matches} of 10 earned)
               </GetRankedBanner>
             ) : isSubject ? (
               <GetRankedBanner tone="info">
@@ -575,12 +616,16 @@ export default function GetRankedPlayPage() {
                       {playerName(players, g.player_id)}
                       {g.player_id === you?.player_id ? " (you)" : ""}
                     </Text>
+                    <NailedItBadge
+                      show={g.nailed_it ?? isNailedIt(g.ranking, last.subject_ranking)}
+                      pending={revealMotion.animate && !revealMotion.deltaVisible}
+                    />
                     <Text
                       className={`getranked-score${revealMotion.animate && !revealMotion.deltaVisible ? " getranked-pending" : ""}`}
                       fontSize={APP_TEXT_SIZES.helper}
                       color="fg.muted"
                     >
-                      {g.earned ?? g.matches} of 9
+                      {g.earned ?? g.matches} of 10
                     </Text>
                     <Text
                       className={`getranked-score ${revealMotion.animate && !revealMotion.deltaVisible ? "getranked-pending" : deltaClass}`}
@@ -597,12 +642,11 @@ export default function GetRankedPlayPage() {
                     fontSize={APP_TEXT_SIZES.helper}
                     color="fg.muted"
                   >
-                    {g.matches} exact · {g.consecutive_pairs ?? 0} neighboring{" "}
-                    {(g.consecutive_pairs ?? 0) === 1 ? "pair" : "pairs"}
+                    {g.matches} exact · {runSummary(g.run_lengths ?? runLengths(g.ranking, last.subject_ranking))}
                   </Text>
                   <RankedReadout
                     cards={orderCards(last.cards, g.ranking)}
-                    tones={matchTones(g.ranking, last.subject_ranking)}
+                    tones={revealTones(g.ranking, last.subject_ranking)}
                     motion={revealMotion}
                     pairStarts={consecutivePairStarts(g.ranking, last.subject_ranking)}
                   />

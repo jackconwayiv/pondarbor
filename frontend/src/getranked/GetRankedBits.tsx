@@ -161,50 +161,57 @@ export function rankSlotStyle(index: number, count = 5) {
   return RANK_SLOT_STYLES[Math.min(RANK_SLOT_STYLES.length - 1, Math.max(0, slot))];
 }
 
-export function rankSlotEmoji(index: number, count = 5): string {
-  if (index === 0) return "🙂";
-  if (index === count - 1) return "☹️";
-  return "";
-}
-
 /** Numbered slot badge: 1 is best, the last slot is worst. */
 export function GetRankedRankBadge({
   rank,
-  tone,
   count = 5,
+  neutral = false,
 }: {
   rank: number;
-  tone?: "match" | "miss";
   count?: number;
+  /** Reveal readouts use one neutral badge instead of the sorting gradient. */
+  neutral?: boolean;
 }) {
   const slot = rankSlotStyle(rank - 1, count);
-  const emoji = rankSlotEmoji(rank - 1, count);
   return (
-    <HStack gap="1" flexShrink={0}>
-      <Box
-        as="span"
-        className={`getranked-rank-badge${tone ? ` getranked-rank-badge--${tone}` : ""}`}
-        w="1.75rem"
-        h="1.75rem"
-        minW="1.75rem"
-        display="inline-flex"
-        alignItems="center"
-        justifyContent="center"
-        borderRadius="full"
-        fontWeight="bold"
-        fontSize={APP_TEXT_SIZES.helper}
-        bg={slot.badge}
-        color="white"
-        borderWidth={tone ? "2px" : "0"}
-        borderColor={tone === "match" ? "green.800" : tone === "miss" ? "red.800" : "transparent"}
-      >
-        {rank}
-      </Box>
-      {emoji ? (
-        <Text as="span" aria-label={rank === 1 ? "Best" : "Worst"} fontSize="md" lineHeight="1">
-          {emoji}
-        </Text>
-      ) : null}
-    </HStack>
+    <Box
+      as="span"
+      className={`getranked-rank-badge${neutral ? " getranked-rank-badge--neutral" : ""}`}
+      flexShrink={0}
+      w="1.75rem"
+      h="1.75rem"
+      minW="1.75rem"
+      display="inline-flex"
+      alignItems="center"
+      justifyContent="center"
+      borderRadius="full"
+      fontWeight="bold"
+      fontSize={APP_TEXT_SIZES.helper}
+      bg={neutral ? "#7d827b" : slot.badge}
+      color="white"
+    >
+      {rank}
+    </Box>
+  );
+}
+
+/** Reveal accolade, styled like the WhatIf reveal flairs. */
+export function GetRankedFlair({ children }: { children: ReactNode }) {
+  return (
+    <Box
+      as="span"
+      className="getranked-flair"
+      px="3"
+      py="1"
+      borderRadius="full"
+      bg="black"
+      color="white"
+      fontSize={APP_TEXT_SIZES.body}
+      fontWeight="bold"
+      lineHeight="1.2"
+      flexShrink={0}
+    >
+      {children}
+    </Box>
   );
 }

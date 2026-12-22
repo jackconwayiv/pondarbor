@@ -7,7 +7,7 @@ export const SUBJECT_SLOT_STAGGER_MS = 90;
 export const SUBJECT_SLOT_IN_MS = 280;
 const SUBJECT_END_MS = 4 * SUBJECT_SLOT_STAGGER_MS + SUBJECT_SLOT_IN_MS;
 
-/** Guesses follow together, with Match and Miss appearing slot by slot. */
+/** Guesses follow together, with result colors and icons appearing slot by slot. */
 export const GUESS_START_MS = SUBJECT_END_MS - 120;
 export const GUESS_IN_MS = 260;
 export const TONE_START_MS = GUESS_START_MS + 220;
@@ -15,7 +15,7 @@ export const TONE_STAGGER_MS = 130;
 export const TONE_IN_MS = 220;
 const TONES_END_MS = TONE_START_MS + 4 * TONE_STAGGER_MS + TONE_IN_MS;
 
-/** Neighboring pairs that earned the bonus highlight. */
+/** Correct sequential runs that earned bonus points highlight. */
 export const PAIR_START_MS = TONES_END_MS + 40;
 export const PAIR_HIGHLIGHT_MS = 650;
 const PAIR_END_MS = PAIR_START_MS + PAIR_HIGHLIGHT_MS;
@@ -181,6 +181,50 @@ export function consecutivePairStarts(guess: number[], subject: number[]): boole
   const subjectNext = new Map<number, number>();
   for (let i = 0; i < subject.length - 1; i += 1) subjectNext.set(subject[i], subject[i + 1]);
   return guess.slice(0, -1).map((id, i) => subjectNext.get(id) === guess[i + 1]);
+}
+
+export type RevealTone = "match" | "run" | "miss";
+
+/**
+ * Reveal result for each guessed card: green for the exact position, yellow when the card is
+ * in the wrong position but belongs to a correct sequential run, and red otherwise.
+ */
+export function revealTones(guess: number[], subject: number[]): RevealTone[] {
+  const links = consecutivePairStarts(guess, subject);
+  const inRun = guess.map((_, i) => !!links[i] || (i > 0 && !!links[i - 1]));
+  return guess.map((id, i) => {
+    if (subject[i] === id) return "match";
+    return inRun[i] ? "run" : "miss";
+  });
+}
+
+/** Lengths of maximal correct sequential runs of 2 or more cards. */
+export function runLengths(guess: number[], subject: number[]): number[] {
+  const links = consecutivePairStarts(guess, subject);
+  const lengths: number[] = [];
+  let start = 0;
+  for (let i = 0; i < guess.length; i += 1) {
+    if (links[i]) continue;
+    const length = i - start + 1;
+    if (length >= 2) lengths.push(length);
+    start = i + 1;
+  }
+  return lengths;
+}
+
+export function runSummary(lengths: number[]): string {
+  if (lengths.length === 0) return "no correct runs";
+  const parts = lengths.map((n) => `run of ${n}`);
+  return `${parts.join(", ")} (+${lengths.reduce((sum, n) => sum + n, 0)})`;
+}
+
+export function isNailedIt(guess: number[] | undefined, subject: number[]): boolean {
+  return (
+    !!guess &&
+    subject.length > 0 &&
+    guess.length === subject.length &&
+    guess.every((id, i) => id === subject[i])
+  );
 }
 
 const FLIP_MS = 320;

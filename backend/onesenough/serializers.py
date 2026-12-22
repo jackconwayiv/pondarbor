@@ -69,6 +69,7 @@ ACTION_TYPES = [
     "unconfirm_comparing",
     "vote_guess",
     "skip_guess",
+    "vote_skip_word",
     "next_round",
     "set_player_paused",
     "leave_game",

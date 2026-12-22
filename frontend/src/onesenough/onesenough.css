@@ -385,7 +385,7 @@
   font-family: var(--oe-editorial) !important;
   font-style: italic;
   font-weight: 500;
-  font-size: 1.15rem;
+  font-size: 0.95rem;
   line-height: 1.45;
 }
 
@@ -1014,6 +1014,16 @@
   min-height: 2.6rem;
   align-self: flex-start;
   padding-right: 0.9rem;
+  /* Size to the clue text; inline-size containment would collapse a shrink-to-fit tile. */
+  container-type: normal;
+  width: fit-content;
+  max-width: 100%;
+}
+
+.onesenough-court .onesenough-domino--submitted .onesenough-domino__text {
+  font-size: 1.05rem;
+  white-space: nowrap;
+  overflow-wrap: normal;
 }
 
 .onesenough-court .onesenough-domino--cancelled {
@@ -1079,11 +1089,58 @@
   font-size: clamp(0.62rem, 7.2cqi, 1.35rem);
 }
 
-.onesenough-court .onesenough-clue-grid .onesenough-domino:nth-child(4n + 2),
-.onesenough-court .onesenough-clue-grid .onesenough-domino:nth-child(4n + 3) {
-  background: #000;
-  color: #fff;
+/* Every guesser clue tile shares the base domino look: white, black border, black drop shadow. */
+.onesenough-court .onesenough-clue-grid .onesenough-domino {
+  background: #fff;
+  color: #000;
+  border: 3px solid #000;
   box-shadow: 4px 4px 0 #000;
+}
+
+/* Advance button: a light sweep crosses it periodically while its player waits to continue. */
+.onesenough-court button.chakra-button.onesenough-advance {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.onesenough-court button.chakra-button.onesenough-advance::after {
+  content: "";
+  position: absolute;
+  top: -60%;
+  bottom: -60%;
+  left: 0;
+  width: 38%;
+  pointer-events: none;
+  z-index: 1;
+  background: linear-gradient(
+    105deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.18) 30%,
+    rgba(255, 255, 255, 0.85) 50%,
+    rgba(255, 255, 255, 0.18) 70%,
+    transparent 100%
+  );
+  animation: oe-advance-shimmer 3.6s ease-in-out infinite;
+}
+
+@keyframes oe-advance-shimmer {
+  0%,
+  62%,
+  100% {
+    transform: translateX(-160%) skewX(-18deg);
+    opacity: 0;
+  }
+  8% {
+    opacity: 1;
+  }
+  34% {
+    transform: translateX(320%) skewX(-18deg);
+    opacity: 1;
+  }
+  36% {
+    opacity: 0;
+  }
 }
 
 /* Confirmed players */
@@ -1429,8 +1486,13 @@
   .onesenough-court .onesenough-confirmed__mark,
   .onesenough-court .onesenough-banner--outcome,
   .onesenough-court .onesenough-delta,
-  .onesenough-court .onesenough-score__sunburst {
+  .onesenough-court .onesenough-score__sunburst,
+  .onesenough-court button.chakra-button.onesenough-advance::after {
     animation: none !important;
+  }
+
+  .onesenough-court button.chakra-button.onesenough-advance::after {
+    display: none;
   }
 
   .onesenough-court button.chakra-button,

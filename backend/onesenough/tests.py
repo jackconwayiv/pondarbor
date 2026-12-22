@@ -1149,3 +1149,159 @@ class LobbyTests(OnesEnoughGameTestBase):
         session = self._session()
         self.assertEqual((session.status, session.ended_reason), (Status.ENDED, "stale_lobby"))
         self.assertFalse(OnesEnoughGameResult.objects.filter(session=session).exists())
+
+
+class PlaytestFeedbackTests(OnesEnoughGameTestBase):
+    def test_clue_givers_see_all_clues_with_authors_while_guessing(self):
+        self._create_room(guests=3)
+        self._start()
+        givers = self._givers()
+        texts = {
+            givers[0]: ["Rock"],
+            givers[1]: ["ROCK"],
+            givers[2]: ["911"],
+        }
+        self._write_clues(texts=texts)
+        self._confirm_all()
+        self.assertEqual(self._session().status, Status.GUESSING)
+
+        giver_you = self._hand(givers[0])["state"]["you"]
+        clues = giver_you["guessing_clues"]
+        self.assertEqual(sorted(c["text"] for c in clues), ["911", "ROCK", "Rock"])
+        self.assertEqual({c["player_id"] for c in clues}, set(givers))
+        self.assertEqual(sorted(c["text"] for c in clues if c["cancelled"]), ["ROCK", "Rock"])
+
+        guesser_you = self._hand(self._guesser())["state"]["you"]
+        self.assertEqual(guesser_you["guessing_clues"], [])
+        self.assertEqual([c["text"] for c in guesser_you["remaining_clues"]], ["911"])
+        self.assertNotIn("player_id", guesser_you["remaining_clues"][0])
+
+    def test_two_clue_giver_votes_replace_secret_word_during_clue_writing(self):
+        self._create_room(guests=3)
+        self._start()
+        givers = self._givers()
+        guesser = self._guesser()
+        round_no = self._state()["round"]
+        old_word = self._state()["secret_word_text"]
+        self._ok({"type": "submit_clue", "text": "alpha"}, player_id=givers[0])
+
+        self.assertEqual(
+            self._action({"type": "vote_skip_word"}, player_id=guesser).status_code, 403
+        )
+        body = self._ok({"type": "vote_skip_word"}, player_id=givers[0])
+        self.assertEqual(body["state"]["word_skip_votes"], 1)
+        self.assertEqual(self._state()["secret_word_text"], old_word)
+        self.assertTrue(self._hand(givers[0])["state"]["you"]["my_word_skip_vote"])
+
+        # A vote can be withdrawn before the second vote arrives.
+        body = self._ok({"type": "vote_skip_word"}, player_id=givers[0])
+        self.assertEqual(body["state"]["word_skip_votes"], 0)
+        self.assertFalse(self._hand(givers[0])["state"]["you"]["my_word_skip_vote"])
+
+        self._ok({"type": "vote_skip_word"}, player_id=givers[0])
+        body = self._ok({"type": "vote_skip_word"}, player_id=givers[1])
+        state = self._state()
+        self.assertEqual(self._session().status, Status.CLUE_WRITING)
+        self.assertNotEqual(state["secret_word_text"], old_word)
+        self.assertEqual(state["guesser_player_id"], guesser)
+        self.assertEqual(state["round"], round_no)
+        self.assertEqual(state["clues"], [])
+        self.assertEqual(body["state"]["word_skip_votes"], 0)
+        self.assertEqual(
+            OnesEnoughWordSession.objects.filter(session=self._session()).count(), 2
+        )
+
+        # Larger tables may skip the replacement word again.
+        self._ok({"type": "vote_skip_word"}, player_id=givers[1])
+        self._ok({"type": "vote_skip_word"}, player_id=givers[2])
+        self.assertNotIn(self._state()["secret_word_text"], (old_word, state["secret_word_text"]))
+        self.assertEqual(self._state()["round"], round_no)
+
+    def test_word_skip_vote_rejected_outside_clue_writing(self):
+        self._create_room(guests=3)
+        self._start()
+        giver = self._givers()[0]
+        self._write_clues()
+        self.assertEqual(self._session().status, Status.COMPARING)
+        self.assertEqual(self._action({"type": "vote_skip_word"}, player_id=giver).status_code, 400)
+        self._confirm_all()
+        self.assertEqual(self._session().status, Status.GUESSING)
+        self.assertEqual(self._action({"type": "vote_skip_word"}, player_id=giver).status_code, 400)
+
+    def test_exhibition_clue_giver_skips_once_per_round(self):
+        self._create_room(guests=1)
+        self._start()
+        giver = self._givers()[0]
+        guesser = self._guesser()
+        old_word = self._state()["secret_word_text"]
+        self._ok({"type": "submit_clue", "text": "alpha"}, player_id=giver)
+
+        body = self._ok({"type": "vote_skip_word"}, player_id=giver)
+        state = self._state()
+        self.assertEqual(body["status"], Status.CLUE_WRITING)
+        self.assertNotEqual(state["secret_word_text"], old_word)
+        self.assertEqual(state["guesser_player_id"], guesser)
+        self.assertEqual(state["round"], 1)
+        self.assertEqual(state["clues"], [])
+        self.assertTrue(state["word_skip_used"])
+
+        you = self._hand(giver)["state"]["you"]
+        self.assertFalse(you["can_vote_skip_word"])
+        self.assertTrue(you["word_skip_used"])
+        self.assertEqual(self._action({"type": "vote_skip_word"}, player_id=giver).status_code, 400)
+
+        self._write_clues()
+        self.assertEqual(self._session().status, Status.GUESSING)
+        self._ok({"type": "vote_guess", "vote": "yes"}, player_id=giver)
+        self._advance()
+        self.assertEqual(self._state()["round"], 2)
+        self.assertFalse(self._state()["word_skip_used"])
+        self.assertTrue(self._hand(self._givers()[0])["state"]["you"]["can_vote_skip_word"])
+
+    def test_skip_keeps_word_when_no_replacement_remains(self):
+        self._create_room(guests=1)
+        self._start()
+        giver = self._givers()[0]
+        old_word = self._state()["secret_word_text"]
+        used = OnesEnoughWordSession.objects.filter(session=self._session()).values("word_id")
+        OnesEnoughSecretWord.objects.exclude(id__in=used).update(is_active=False)
+        self.assertFalse(self._hand(giver)["state"]["you"]["can_vote_skip_word"])
+        self.assertEqual(self._action({"type": "vote_skip_word"}, player_id=giver).status_code, 400)
+        self.assertEqual(self._state()["secret_word_text"], old_word)
+
+
+class InGameProposalTests(TestCase):
+    def setUp(self):
+        self.member = _approved_user("newcomer@example.com")
+        self.member.profile.onesenough_completed_session = False
+        self.member.profile.save(update_fields=["onesenough_completed_session"])
+        self.client = APIClient()
+        self.client.force_authenticate(self.member)
+
+    def test_signed_in_player_without_completed_game_can_propose_in_game(self):
+        outside = self.client.post(
+            "/api/v1/onesenough/secret-words/propose/", {"text": "Kumquat"}, format="json"
+        )
+        self.assertEqual(outside.status_code, 403)
+
+        res = self.client.post(
+            "/api/v1/onesenough/secret-words/propose-in-game/", {"text": "Kumquat"}, format="json"
+        )
+        self.assertEqual(res.status_code, 201, res.content)
+        word = OnesEnoughSecretWord.objects.get(id=res.json()["id"])
+        self.assertEqual(word.review_status, "pending")
+        self.assertFalse(word.is_active)
+        self.assertEqual(word.proposed_by_id, self.member.id)
+
+        dup = self.client.post(
+            "/api/v1/onesenough/secret-words/propose-in-game/", {"text": "kumquat"}, format="json"
+        )
+        self.assertEqual(dup.status_code, 400)
+
+    def test_in_game_proposal_requires_sign_in(self):
+        anon = APIClient()
+        res = anon.post(
+            "/api/v1/onesenough/secret-words/propose-in-game/", {"text": "Lychee"}, format="json"
+        )
+        self.assertIn(res.status_code, (401, 403))
+        self.assertFalse(OnesEnoughSecretWord.objects.exists())

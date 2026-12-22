@@ -37,8 +37,12 @@ from onesenough.gameplay import (
     maybe_advance,
     next_round_or_finish,
     ordered_players,
+    replace_secret_word,
+    session_is_exhibition,
     start_game,
     table_blocked,
+    word_skip_threshold,
+    word_skip_voter_ids,
 )
 from onesenough.models import (
     OnesEnoughPlayer,
@@ -82,6 +86,7 @@ ACTIVE_SEAT_ACTIONS = frozenset(
         "unconfirm_comparing",
         "vote_guess",
         "skip_guess",
+        "vote_skip_word",
         "next_round",
     )
 )
@@ -513,6 +518,29 @@ def _act_skip_guess(session, state, actor, **_):
     return None
 
 
+def _act_vote_skip_word(session, state, players, actor, **_):
+    if session.status != Status.CLUE_WRITING:
+        return _bad("You can only vote to skip the secret word while clues are being written.")
+    if _is_guesser(state, actor):
+        return _bad("The guesser cannot vote to skip the secret word.", 403)
+    exhibition = session_is_exhibition(session, state)
+    if exhibition and state.get("word_skip_used"):
+        return _bad("You already skipped a secret word this round.")
+
+    votes = [int(pid) for pid in state.get("word_skip_votes") or []]
+    if actor.id in votes:
+        state["word_skip_votes"] = [pid for pid in votes if pid != actor.id]
+        return None
+    votes.append(actor.id)
+    state["word_skip_votes"] = votes
+
+    live_votes = word_skip_voter_ids(state, players, session.status)
+    if len(live_votes) >= word_skip_threshold(session, state):
+        if not replace_secret_word(session, state, players):
+            return _bad("No unused secret word is left to replace this one.")
+    return None
+
+
 def _act_next_round(session, state, players, actor, **_):
     if session.status != Status.ROUND_RESULT:
         return _bad("The round is not finished yet.")
@@ -576,6 +604,7 @@ ACTION_HANDLERS = {
     "unconfirm_comparing": _act_unconfirm_comparing,
     "vote_guess": _act_vote_guess,
     "skip_guess": _act_skip_guess,
+    "vote_skip_word": _act_vote_skip_word,
     "next_round": _act_next_round,
     "set_player_paused": _act_set_player_paused,
     "leave_game": _act_leave_game,
@@ -705,12 +734,7 @@ def _require_onesenough_completion(request) -> Response | None:
     return None
 
 
-@api_view(["POST"])
-@permission_classes([IsAuthenticated, IsApprovedUser])
-def propose_secret_word(request):
-    gate = _require_onesenough_completion(request)
-    if gate is not None:
-        return gate
+def _create_pending_proposal(request) -> Response:
     serializer = OnesEnoughSecretWordProposeSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
     try:
@@ -728,6 +752,22 @@ def propose_secret_word(request):
 
     schedule_staff_slack_notify(notify_staff_onesenough_word_proposed, word=word)
     return Response(OnesEnoughSecretWordAdminSerializer(word).data, status=201)
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated, IsApprovedUser])
+def propose_secret_word(request):
+    gate = _require_onesenough_completion(request)
+    if gate is not None:
+        return gate
+    return _create_pending_proposal(request)
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated, IsApprovedUser])
+def propose_secret_word_in_game(request):
+    """Waiting-screen suggestions from any signed-in, approved player, with no completed-game requirement."""
+    return _create_pending_proposal(request)
 
 
 @api_view(["GET"])

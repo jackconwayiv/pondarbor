@@ -7,12 +7,18 @@ import { APP_TEXT_SIZES } from "../theme/typography";
 import {
   fetchOnesEnoughSuggestPair,
   proposeOnesEnoughSecretWord,
+  proposeOnesEnoughSecretWordInGame,
 } from "./api";
 import { OnesEnoughError } from "./OnesEnoughBits";
 import { sanitizeClueInput } from "./onesenoughUi";
 import type { OnesEnoughSuggestPair } from "./types";
 
-export default function OnesEnoughProposePanel() {
+export default function OnesEnoughProposePanel({
+  inGame = false,
+}: {
+  /** Waiting-screen mode: any signed-in player may suggest, without a completed game. */
+  inGame?: boolean;
+}) {
   const { getApiAccessToken } = useAppSession();
   const [pair, setPair] = useState<OnesEnoughSuggestPair | null>(null);
   const [text, setText] = useState("");
@@ -45,7 +51,8 @@ export default function OnesEnoughProposePanel() {
     setOk(null);
     try {
       const token = await getApiAccessToken();
-      await proposeOnesEnoughSecretWord(token, { text: word });
+      const propose = inGame ? proposeOnesEnoughSecretWordInGame : proposeOnesEnoughSecretWord;
+      await propose(token, { text: word });
       setText("");
       setOk(`Submitted “${word}” for review.`);
       await loadPair();

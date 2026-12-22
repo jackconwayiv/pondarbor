@@ -76,6 +76,11 @@ export type OnesEnoughYouState = {
   my_vote: "yes" | "no" | null;
   can_vote: boolean;
   can_skip: boolean;
+  /** Every submitted clue, for clue givers during guessing, including cancelled clues. */
+  guessing_clues: OnesEnoughComparingClue[];
+  my_word_skip_vote: boolean;
+  can_vote_skip_word: boolean;
+  word_skip_used: boolean;
   can_advance: boolean;
   advance_label: "Next Round" | "Finish";
 };
@@ -134,6 +139,9 @@ export type OnesEnoughGameState = {
   guess_yes: number;
   guess_no: number;
   vote_lock_threshold: number;
+  word_skip_votes: number;
+  word_skip_threshold: number;
+  word_skip_voter_ids: number[];
   /** True for 2-player exhibition games (no comparing phase). */
   exhibition?: boolean;
   round_outcome: OnesEnoughRoundOutcome | null;
@@ -271,6 +279,7 @@ export type OnesEnoughAction =
   | { type: "unconfirm_comparing" }
   | { type: "vote_guess"; vote: "yes" | "no" }
   | { type: "skip_guess" }
+  | { type: "vote_skip_word" }
   | { type: "next_round" }
   | { type: "set_player_paused"; target_player_id: number; paused: boolean }
   | { type: "leave_game" };

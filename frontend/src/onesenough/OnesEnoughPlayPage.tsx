@@ -9,9 +9,10 @@ import {
   Switch,
   Text,
 } from "@chakra-ui/react";
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useNavigate, useParams } from "react-router";
 
+import { useAppSession } from "../auth/AppSessionContext";
 import PondButton from "../PondButton";
 import { APP_TEXT_SIZES } from "../theme/typography";
 import {
@@ -31,6 +32,7 @@ import {
 } from "./OnesEnoughBits";
 import OnesEnoughAnimatedScore from "./OnesEnoughAnimatedScore";
 import OnesEnoughLifetimeStatsPanel from "./OnesEnoughLifetimeStatsPanel";
+import OnesEnoughProposePanel from "./OnesEnoughProposePanel";
 import {
   CLUE_RULES_HELP,
   MARQUEE_PREFIX,
@@ -62,6 +64,17 @@ export default function OnesEnoughPlayPage() {
   const [clueDraft, setClueDraft] = useState("");
   const [helpOpen, setHelpOpen] = useState(false);
   const skipRefetchAtVersionRef = useRef(0);
+  const { isAuthenticated, sessionUser } = useAppSession();
+  const canSuggestInGame = isAuthenticated && !!sessionUser?.user?.is_approved;
+
+  const secretWord = session?.state.you?.secret_word ?? null;
+  const previousSecretRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (previousSecretRef.current !== null && secretWord !== previousSecretRef.current) {
+      setClueDraft("");
+    }
+    previousSecretRef.current = secretWord;
+  }, [secretWord]);
 
   useOnesEnoughSessionSync({
     roomCode,
@@ -178,12 +191,10 @@ export default function OnesEnoughPlayPage() {
       body = (
         <OnesEnoughCard>
           <Stack gap="3">
-            <Box className="onesenough-marquee">
-              <Text className="onesenough-marquee__prefix">{MARQUEE_PREFIX}</Text>
-              <Text className="onesenough-marquee__text">
-                {you.marquee_text || state.marquee_text || "…"}
-              </Text>
-            </Box>
+            <WaitingPrompt
+              canSuggest={canSuggestInGame}
+              marquee={you.marquee_text || state.marquee_text || "…"}
+            />
             <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
               Waiting for clues…
             </Text>
@@ -206,15 +217,6 @@ export default function OnesEnoughPlayPage() {
               Submit {you.clues_required} clue{you.clues_required === 1 ? "" : "s"} (
               {you.my_clues.length}/{you.clues_required})
             </Text>
-            {you.my_clues.length ? (
-              <HStack gap="3" flexWrap="wrap">
-                {you.my_clues.map((c) => (
-                  <Box key={c.clue_id} className="onesenough-domino onesenough-domino--submitted">
-                    <Text className="onesenough-domino__text">{c.text}</Text>
-                  </Box>
-                ))}
-              </HStack>
-            ) : null}
             {you.can_submit_clue ? (
               <HStack gap="2" align="flex-end">
                 <Stack gap="1" flex="1">
@@ -244,6 +246,21 @@ export default function OnesEnoughPlayPage() {
                 Waiting for other clue givers…
               </Text>
             )}
+            {you.my_clues.length ? (
+              <HStack gap="3" flexWrap="wrap">
+                {you.my_clues.map((c) => (
+                  <Box key={c.clue_id} className="onesenough-domino onesenough-domino--submitted">
+                    <Text className="onesenough-domino__text">{c.text}</Text>
+                  </Box>
+                ))}
+              </HStack>
+            ) : null}
+            <WordSkipControl
+              session={session}
+              you={you}
+              busy={busy}
+              onVote={() => void act({ type: "vote_skip_word" })}
+            />
           </Stack>
         </OnesEnoughCard>
       );
@@ -255,10 +272,7 @@ export default function OnesEnoughPlayPage() {
       body = (
         <OnesEnoughCard>
           <Stack gap="2">
-            <Box className="onesenough-marquee">
-              <Text className="onesenough-marquee__prefix">{MARQUEE_PREFIX}</Text>
-              <Text className="onesenough-marquee__text">{you.marquee_text || "…"}</Text>
-            </Box>
+            <WaitingPrompt canSuggest={canSuggestInGame} marquee={you.marquee_text || "…"} />
             <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
               Clues are being checked…
             </Text>
@@ -374,7 +388,7 @@ export default function OnesEnoughPlayPage() {
               disabled={!you.can_skip || busy}
               onClick={() => void act({ type: "skip_guess" })}
             >
-              Skip
+              GIVE UP
             </PondButton>
             <Text
               key={`votes-${state.guess_yes}-${state.guess_no}`}
@@ -439,6 +453,34 @@ export default function OnesEnoughPlayPage() {
             >
               {state.guess_yes} yes · {state.guess_no} no (locks at {state.vote_lock_threshold})
             </Text>
+            {you.guessing_clues?.length ? (
+              <Stack gap="3" alignSelf="stretch">
+                <Text className="onesenough-label" fontSize={APP_TEXT_SIZES.helper}>
+                  Clues
+                </Text>
+                {you.guessing_clues.map((c) => (
+                  <HStack
+                    key={c.clue_id}
+                    className={`onesenough-domino${c.cancelled ? " onesenough-domino--cancelled" : ""}`}
+                    justify="space-between"
+                    gap="2"
+                  >
+                    <Stack gap="0" flex="1" minW={0}>
+                      <Text className="onesenough-domino__text">{c.text}</Text>
+                      <Text className="onesenough-domino__meta">
+                        {playerName(session, c.player_id)}
+                        {c.player_id === you.player_id ? " (you)" : ""}
+                        {c.cancelled ? (
+                          <Text as="span" className="onesenough-tag">
+                            cancelled
+                          </Text>
+                        ) : null}
+                      </Text>
+                    </Stack>
+                  </HStack>
+                ))}
+              </Stack>
+            ) : null}
           </Stack>
         </OnesEnoughCard>
       );
@@ -487,7 +529,12 @@ export default function OnesEnoughPlayPage() {
             delayMs={450}
           />
           {you?.can_advance ? (
-            <PondButton disabled={busy} onClick={() => void act({ type: "next_round" })}>
+            <PondButton
+              className="onesenough-advance"
+              alignSelf="flex-start"
+              disabled={busy}
+              onClick={() => void act({ type: "next_round" })}
+            >
               {you.advance_label}
             </PondButton>
           ) : (
@@ -567,6 +614,72 @@ export default function OnesEnoughPlayPage() {
       </Box>
       <OnesEnoughError message={error} />
     </OnesEnoughShell>
+  );
+}
+
+function WaitingPrompt({ canSuggest, marquee }: { canSuggest: boolean; marquee: string }) {
+  return (
+    <Box className="onesenough-marquee">
+      <Text className="onesenough-marquee__prefix">{MARQUEE_PREFIX}</Text>
+      {canSuggest ? (
+        <Box mt="3" textAlign="left">
+          <OnesEnoughProposePanel inGame />
+        </Box>
+      ) : (
+        <Text className="onesenough-marquee__text">{marquee}</Text>
+      )}
+    </Box>
+  );
+}
+
+function WordSkipControl({
+  session,
+  you,
+  busy,
+  onVote,
+}: {
+  session: OnesEnoughSessionState;
+  you: NonNullable<OnesEnoughSessionState["state"]["you"]>;
+  busy: boolean;
+  onVote: () => void;
+}) {
+  const state = session.state;
+  const exhibition = state.exhibition || session.is_exhibition;
+  const voters = (state.word_skip_voter_ids ?? [])
+    .filter((id) => id !== you.player_id)
+    .map((id) => playerName(session, id));
+
+  if (exhibition && you.word_skip_used) {
+    return (
+      <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
+        You already skipped a secret word this round.
+      </Text>
+    );
+  }
+  if (!you.can_vote_skip_word) return null;
+
+  return (
+    <Stack gap="1" align="flex-start">
+      <PondButton
+        variant="outline"
+        size="sm"
+        disabled={busy}
+        aria-pressed={you.my_word_skip_vote}
+        onClick={onVote}
+      >
+        {you.my_word_skip_vote ? "Undo skip vote" : "Skip word"}
+      </PondButton>
+      {exhibition ? (
+        <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
+          You can skip the secret word once per round.
+        </Text>
+      ) : (
+        <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
+          Skip votes: {state.word_skip_votes ?? 0} / {state.word_skip_threshold ?? 2}
+          {voters.length ? ` · ${voters.join(", ")} voted to skip` : ""}
+        </Text>
+      )}
+    </Stack>
   );
 }
 

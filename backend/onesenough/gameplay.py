@@ -10,7 +10,7 @@ from django.db.models import F
 from django.utils import timezone
 
 from onesenough import constants
-from onesenough.deal import draw_marquee, draw_secret_word
+from onesenough.deal import available_secret_word_count, draw_marquee, draw_secret_word
 from onesenough.endgame import (
     bump_user_stats,
     mark_onesenough_completion_for_session_users,
@@ -179,6 +179,8 @@ def _reset_round_fields(state: dict) -> None:
     state["cancel_confirmed"] = []
     state["guess_votes"] = {}
     state["skip_requested"] = False
+    state["word_skip_votes"] = []
+    state["word_skip_used"] = False
     state["round_outcome"] = None
     state["round_delta"] = None
 
@@ -231,6 +233,42 @@ def begin_round(session: OnesEnoughSession, state: dict, players: list[OnesEnoug
     state["guesser_player_id"] = incoming_guesser_id(
         players, state.get("guesser_player_id"), session.status
     )
+    return True
+
+
+def word_skip_threshold(session: OnesEnoughSession, state: dict) -> int:
+    """2-player exhibition: the lone clue giver skips alone. Larger tables need 2 votes."""
+    return 1 if session_is_exhibition(session, state) else 2
+
+
+def word_skip_voter_ids(state: dict, players: list[OnesEnoughPlayer], status: str) -> list[int]:
+    live = set(active_clue_giver_ids(state, players, status))
+    return [int(pid) for pid in state.get("word_skip_votes") or [] if int(pid) in live]
+
+
+def replace_secret_word(
+    session: OnesEnoughSession, state: dict, players: list[OnesEnoughPlayer]
+) -> bool:
+    """Deal a new secret word for the same guesser and round, clearing clues written so far.
+
+    Returns False and leaves the current word in place when no unused word remains.
+    """
+    word = draw_secret_word(session)
+    if word is None:
+        return False
+    state["secret_word_id"] = word.id
+    state["secret_word_text"] = word.text
+    state["clues"] = []
+    state["cancel_confirmed"] = []
+    state["guess_votes"] = {}
+    state["skip_requested"] = False
+    state["word_skip_votes"] = []
+    if session_is_exhibition(session, state):
+        state["word_skip_used"] = True
+    marquee = draw_marquee(session)
+    if marquee is not None:
+        state["marquee_text"] = marquee.text
+    session.status = Status.CLUE_WRITING
     return True
 
 
@@ -580,6 +618,15 @@ def public_state(session: OnesEnoughSession, players: list[OnesEnoughPlayer]) ->
         "vote_lock_threshold": constants.vote_lock_threshold(
             exhibition=bool(state.get("exhibition") or session.is_exhibition)
         ),
+        "word_skip_votes": (
+            len(word_skip_voter_ids(state, players, status))
+            if status == Status.CLUE_WRITING
+            else 0
+        ),
+        "word_skip_threshold": word_skip_threshold(session, state),
+        "word_skip_voter_ids": (
+            word_skip_voter_ids(state, players, status) if status == Status.CLUE_WRITING else []
+        ),
         "exhibition": bool(state.get("exhibition") or session.is_exhibition),
         "round_outcome": state.get("round_outcome") if status == Status.ROUND_RESULT else None,
         "active_player_ids": [p.id for p in active],
@@ -639,6 +686,21 @@ def hand_view(
         "my_vote": None,
         "can_vote": bool(is_giver and status == Status.GUESSING),
         "can_skip": bool(is_guesser and status == Status.GUESSING),
+        "guessing_clues": [],
+        "my_word_skip_vote": bool(
+            is_giver
+            and status == Status.CLUE_WRITING
+            and player.id in {int(pid) for pid in state.get("word_skip_votes") or []}
+        ),
+        "can_vote_skip_word": bool(
+            is_giver
+            and status == Status.CLUE_WRITING
+            and not (
+                session_is_exhibition(session, state) and state.get("word_skip_used")
+            )
+            and available_secret_word_count(session) > 0
+        ),
+        "word_skip_used": bool(state.get("word_skip_used")),
         "can_advance": bool(
             status == Status.ROUND_RESULT and base["next_actor_player_id"] == player.id
         ),
@@ -662,5 +724,16 @@ def hand_view(
         ]
         if is_giver:
             you["my_vote"] = (state.get("guess_votes") or {}).get(str(player.id))
+            # Clue givers see every submitted clue, including cancelled ones, with authorship.
+            you["guessing_clues"] = [
+                {
+                    "clue_id": int(c["clue_id"]),
+                    "player_id": int(c["player_id"]),
+                    "text": c["text"],
+                    "cancelled": bool(c.get("cancelled")),
+                    "auto_duplicate": bool(c.get("auto_duplicate")),
+                }
+                for c in state.get("clues") or []
+            ]
     base["you"] = you
     return base

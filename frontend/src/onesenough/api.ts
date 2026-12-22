@@ -413,6 +413,18 @@ export async function fetchOnesEnoughSuggestPair(
   return expectJson(response, "Failed to load suggest prompt");
 }
 
+export async function proposeOnesEnoughSecretWordInGame(
+  accessToken: string,
+  payload: { text: string },
+): Promise<OnesEnoughSecretWordAdmin> {
+  const response = await fetch(adminUrl("secret-words/propose-in-game/"), {
+    method: "POST",
+    headers: jsonHeaders(accessToken),
+    body: JSON.stringify(payload),
+  });
+  return expectJson(response, "Failed to submit secret word");
+}
+
 export function onesEnoughReviewPatch(approve: boolean): {
   review_status: OnesEnoughReviewStatus;
   is_active: boolean;

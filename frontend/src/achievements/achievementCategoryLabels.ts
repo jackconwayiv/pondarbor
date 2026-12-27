@@ -13,6 +13,7 @@ const CATEGORY_META: Record<string, { label: string; emoji: string; to: string }
   blinktwice: { label: "Blink Twice", emoji: "👀", to: "/blinktwice" },
   onesenough: { label: "One's Enough", emoji: "1️⃣", to: "/onesenough" },
   getranked: { label: "Get Ranked!", emoji: "📊", to: "/getranked" },
+  pondhop: { label: "Pondhop", emoji: "🐸", to: "/pondhop" },
   pondclicker: { label: "PondClicker", emoji: "🪷", to: "/clicker" },
   estates: { label: "Estates", emoji: "🏰", to: "/estates" },
   onboarding: { label: "Pond Arbor", emoji: "👋", to: "/" },

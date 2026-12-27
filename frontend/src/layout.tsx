@@ -209,6 +209,8 @@ function isDesktopNavRouteActive(
       return pathname === "/blinktwice" || pathname.startsWith("/blinktwice/");
     case "/queries":
       return pathname === "/queries" || pathname.startsWith("/queries/");
+    case "/pondhop":
+      return pathname === "/pondhop" || pathname.startsWith("/pondhop/");
     case "/about":
       return pathname === "/about";
     case "/explore":
@@ -447,6 +449,7 @@ const HIDE_DOCUMENT_SCROLLBAR_PREFIXES = [
   "/friend",
   "/pondstead",
   "/estates/play",
+  "/pondhop/play",
 ] as const;
 /** Exact paths only (e.g. WhatIf entry at `/whatif`, not lobby/play/hand). */
 const HIDE_DOCUMENT_SCROLLBAR_EXACT = ["/whatif", "/blinktwice"] as const;
@@ -507,6 +510,9 @@ export default function AppLayout() {
   const isQueriesTableRoute =
     location.pathname.startsWith("/queries/play/") ||
     location.pathname.startsWith("/queries/lobby/");
+  const isPondhopTableRoute =
+    location.pathname.startsWith("/pondhop/play/") ||
+    location.pathname.startsWith("/pondhop/lobby/");
   const isScorenadoGameRoute = /^\/scorenado\/game\/[^/]+$/.test(
     location.pathname,
   );
@@ -1007,6 +1013,7 @@ export default function AppLayout() {
               isBlinkTwiceTableRoute ||
               isGetRankedTableRoute ||
               isQueriesTableRoute ||
+              isPondhopTableRoute ||
               isClickerPlayRoute ||
               isScorenadoGameRoute ||
               hideSquallsBreadcrumbs
@@ -1035,6 +1042,7 @@ export default function AppLayout() {
           isBlinkTwiceTableRoute ||
           isGetRankedTableRoute ||
           isQueriesTableRoute ||
+          isPondhopTableRoute ||
           isScorenadoGameRoute ||
           hideSquallsBreadcrumbs
             ? { p: 0 }
@@ -1059,6 +1067,7 @@ export default function AppLayout() {
             isBlinkTwiceTableRoute ||
             isGetRankedTableRoute ||
             isQueriesTableRoute ||
+            isPondhopTableRoute ||
             hideSquallsBreadcrumbs
           ) ? (
             <Box {...APP_SHELL_CONTENT_MAX_PROPS} px={{ base: "2", md: "2" }}>

@@ -143,6 +143,17 @@ export function getBreadcrumbItems(
     return [HOME, { label: "Get Ranked!" }];
   }
 
+  if (p === "/pondhop" || p.startsWith("/pondhop/")) {
+    if (p.startsWith("/pondhop/play/")) {
+      return null;
+    }
+    const pondhop = { label: "Pondhop", to: "/pondhop" };
+    if (p.startsWith("/pondhop/lobby/")) {
+      return [HOME, pondhop, { label: "Lobby" }];
+    }
+    return [HOME, { label: "Pondhop" }];
+  }
+
   if (p === "/queries" || p.startsWith("/queries/")) {
     if (p.startsWith("/queries/play/")) {
       return null;

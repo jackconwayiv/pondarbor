@@ -12,6 +12,7 @@ urlpatterns = [
     path("onesenough/", include("onesenough.urls")),
     path("getranked/", include("getranked.urls")),
     path("queries/", include("queries.urls")),
+    path("pondhop/", include("pondhop.urls")),
     path("clicker/", include("clicker.urls")),
     path("clicker2/", include("clicker.clicker2_urls")),
     path("achievements/", include("achievements.urls")),

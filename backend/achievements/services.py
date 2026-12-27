@@ -28,6 +28,8 @@ Policy (aligned with planning doc):
 - **Get Ranked Always Ranking**: logged-in seat in >= 5 completed Get Ranked games (any mode).
 - **Get Ranked Rank and File**: >= 1 approved non-deleted topic with `proposed_by_id`.
   Evaluated when a proposal transitions to approved and in backfill.
+- **Pondhop Bog Boss**: win a rules-complete Pondhop game (`victory` or `exhaustion`).
+- **Pondhop Pondhopper**: logged-in seat in >= 5 rules-complete Pondhop games.
 """
 
 from __future__ import annotations
@@ -55,6 +57,8 @@ SLUG_ONESENOUGH_ONE_MORE = "onesenough_one_more"
 SLUG_GETRANKED_GOT_RANKED = "getranked_got_ranked"
 SLUG_GETRANKED_ALWAYS_RANKING = "getranked_always_ranking"
 SLUG_GETRANKED_RANK_AND_FILE = "getranked_rank_and_file"
+SLUG_PONDHOP_BOG_BOSS = "pondhop_bog_boss"
+SLUG_PONDHOP_PONDHOPPER = "pondhop_pondhopper"
 SLUG_PONDCLICKER_TIER_1 = "pondclicker_tier_1_pond"
 SLUG_PONDCLICKER_TIER_2 = "pondclicker_tier_2_pond"
 SLUG_PONDCLICKER_TIER_3 = "pondclicker_tier_3_pond"
@@ -203,6 +207,7 @@ ONESENOUGH_FIVES_ENOUGH_MIN_GAMES = 5
 ONESENOUGH_ONE_MORE_MIN_APPROVED = 1
 GETRANKED_ALWAYS_RANKING_MIN_GAMES = 5
 GETRANKED_RANK_AND_FILE_MIN_APPROVED = 1
+PONDHOP_PONDHOPPER_MIN_GAMES = 5
 SHARING_IS_CARING_MIN_ITEMS = 5
 TASTY_PLANS_MIN_FILLED_SLOTS = 14
 SMORGASBORD_MIN_MEALS = 20
@@ -1058,6 +1063,51 @@ def evaluate_getranked_rank_and_file_for_user(user_id: int) -> None:
         _try_unlock(user_id, SLUG_GETRANKED_RANK_AND_FILE)
 
 
+def _count_completed_pondhop_sessions_for_user(user_id: int) -> int:
+    from pondhop.models import PondhopSession
+
+    return (
+        PondhopSession.objects.filter(
+            status=PondhopSession.Status.ENDED,
+            ended_reason__in=("victory", "exhaustion"),
+            players__user_id=user_id,
+            stats_recorded_at__isnull=False,
+        )
+        .distinct()
+        .count()
+    )
+
+
+def evaluate_pondhop_pondhopper_for_user(user_id: int) -> None:
+    if _count_completed_pondhop_sessions_for_user(user_id) >= PONDHOP_PONDHOPPER_MIN_GAMES:
+        _try_unlock(user_id, SLUG_PONDHOP_PONDHOPPER)
+
+
+def evaluate_after_pondhop_session_ended(session_id: int) -> None:
+    """Award Bog Boss to the signed-in winner and re-check Pondhopper for signed-in seats."""
+    from pondhop.endgame import is_rules_complete
+    from pondhop.models import PondhopPlayer, PondhopSession
+
+    session = PondhopSession.objects.filter(pk=session_id).first()
+    if session is None or not is_rules_complete(session):
+        return
+
+    player_user_ids = list(
+        PondhopPlayer.objects.filter(session_id=session_id, user_id__isnull=False)
+        .values_list("user_id", flat=True)
+        .distinct()
+    )
+    for uid in player_user_ids:
+        evaluate_pondhop_pondhopper_for_user(uid)
+
+    winner_id = (session.state or {}).get("result", {}).get("winner_id")
+    if winner_id is None:
+        return
+    winner = PondhopPlayer.objects.filter(pk=int(winner_id), session_id=session_id).first()
+    if winner is not None and winner.user_id:
+        _try_unlock(int(winner.user_id), SLUG_PONDHOP_BOG_BOSS, context={"session_id": session_id})
+
+
 def achievement_rows_for_user(
     user,
     *,
@@ -1169,6 +1219,17 @@ def backfill_all_achievements() -> None:
         )
     ):
         evaluate_getranked_rank_and_file_for_user(uid)
+
+    from pondhop.endgame import backfill_pondhop_stats_from_history
+    from pondhop.models import PondhopSession
+
+    backfill_pondhop_stats_from_history()
+    for session_id in PondhopSession.objects.filter(
+        status=PondhopSession.Status.ENDED,
+        ended_reason__in=("victory", "exhaustion"),
+        stats_recorded_at__isnull=False,
+    ).values_list("pk", flat=True):
+        evaluate_after_pondhop_session_ended(session_id)
 
     for inst in MealPlanInstance.objects.iterator():
         if _filled_meal_instance_slot_count(inst.pk) >= TASTY_PLANS_MIN_FILLED_SLOTS:

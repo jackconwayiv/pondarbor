@@ -62,6 +62,7 @@ const STARABLE_APP_PATHS = new Set<string>([
   "/getranked",
   "/queries",
   "/estates",
+  "/pondhop",
   "/qff",
   "/harbor",
   "/squalls",
@@ -223,6 +224,10 @@ const ESTATES = gameToAppNav(
   GAME_NAV_ITEMS.find((g) => g.to === "/estates")!,
   "Head-to-head card-placing game.",
 );
+const PONDHOP = gameToAppNav(
+  GAME_NAV_ITEMS.find((g) => g.to === "/pondhop")!,
+  "Head-to-head frog-and-fly card game on phones.",
+);
 const QFF = gameToAppNav(
   GAME_NAV_ITEMS.find((g) => g.to === "/qff")!,
   "Text-based multiplayer RPG.",
@@ -262,6 +267,7 @@ export const NAV_CATEGORIES: NavCategory[] = [
       QUERIES,
       PONDCLICKER,
       ESTATES,
+      PONDHOP,
       QFF,
       HARBOR,
       SQUALLS,
@@ -270,7 +276,7 @@ export const NAV_CATEGORIES: NavCategory[] = [
 ];
 
 export function guestHamburgerNavItems(): AppNavItem[] {
-  return [WHATIF, BLINKTWICE, ONESENOUGH, GETRANKED, QUERIES, ABOUT];
+  return [WHATIF, BLINKTWICE, ONESENOUGH, GETRANKED, QUERIES, PONDHOP, ABOUT];
 }
 
 export type AppNavAccess = {
@@ -366,6 +372,7 @@ export function resolveAppPathFromLocation(
     ["/getranked", "/getranked"],
     ["/queries", "/queries"],
     ["/estates", "/estates"],
+    ["/pondhop", "/pondhop"],
     ["/qff", "/qff"],
     ["/harbor", "/harbor"],
     ["/squalls", "/squalls"],

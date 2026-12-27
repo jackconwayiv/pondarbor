@@ -18,6 +18,8 @@ export type Profile = {
   onesenough_completed_session?: boolean;
   /** True after the user has finished at least one Get Ranked! game (server-set). */
   getranked_completed_session?: boolean;
+  /** True after the user has finished at least one Pondhop game (server-set). */
+  pondhop_completed_session?: boolean;
   /** True after the user has hosted, joined, or started Comfy Queries (server-set). */
   queries_enrolled_session?: boolean;
   /** Python weekday: Monday=0 … Sunday=6 */

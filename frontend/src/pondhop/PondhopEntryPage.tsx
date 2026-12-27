@@ -1,0 +1,305 @@
+import { Heading, HStack, Input, Stack, Tabs, Text } from "@chakra-ui/react";
+import { useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router";
+
+import { useAppSession } from "../auth/AppSessionContext";
+import PondButton from "../PondButton";
+import { APP_SHELL_TAB_LIST_PROPS, APP_SHELL_TAB_TRIGGER_PROPS } from "../theme/appShellTabs";
+import { APP_TEXT_SIZES, PANEL_FIELD_PROPS } from "../theme/typography";
+import {
+  PondhopRoomNotFoundError,
+  createPondhopSession,
+  fetchMyPondhopSessions,
+  fetchPondhopSession,
+  joinPondhopSession,
+  listStoredPondhopPlayerCodes,
+  loadPlayerToken,
+  resumePondhopHost,
+  saveHostToken,
+  savePlayerToken,
+} from "./api";
+import { PondhopHowToPlay } from "./PondhopHowToPlay";
+import PondhopLifetimeStatsPanel from "./PondhopLifetimeStatsPanel";
+import { sanitizeDisplayNameInput, sanitizeRoomCodeInput, statusLabel } from "./pondhopUi";
+import type { PondhopMySessionsResponse, PondhopSessionState, PondhopStatus } from "./types";
+import "./pondhop.css";
+
+type EntryTab = "join" | "host" | "continue" | "lifetime" | "help";
+
+function roomPath(code: string, status: PondhopStatus): string {
+  return status === "lobby" ? `/pondhop/lobby/${code}` : `/pondhop/play/${code}`;
+}
+
+export default function PondhopEntryPage() {
+  const navigate = useNavigate();
+  const { sessionUser, isAuthenticated, getApiAccessToken } = useAppSession();
+  const canHost = isAuthenticated && !!sessionUser?.user?.is_approved;
+  const showLifetime = isAuthenticated;
+  const [tab, setTab] = useState<EntryTab>("join");
+  const [name, setName] = useState("");
+  const [joinCode, setJoinCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [joinPreview, setJoinPreview] = useState<PondhopSessionState | null>(null);
+  const [joinNotFound, setJoinNotFound] = useState(false);
+  const [mine, setMine] = useState<PondhopMySessionsResponse | null>(null);
+  const [guestCodes, setGuestCodes] = useState<string[]>([]);
+
+  useEffect(() => {
+    const raw = sessionUser?.profile?.display_name ?? "";
+    setName(isAuthenticated && raw ? sanitizeDisplayNameInput(raw).trim() : "");
+  }, [isAuthenticated, sessionUser?.profile?.display_name]);
+
+  useEffect(() => {
+    if (!canHost) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const token = await getApiAccessToken();
+        const data = await fetchMyPondhopSessions(token);
+        if (!cancelled) setMine(data);
+      } catch {
+        /* ignore */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [canHost, getApiAccessToken]);
+
+  useEffect(() => {
+    setGuestCodes(listStoredPondhopPlayerCodes());
+  }, []);
+
+  useEffect(() => {
+    if (joinCode.length !== 4) {
+      setJoinPreview(null);
+      setJoinNotFound(false);
+      return;
+    }
+    let cancelled = false;
+    const t = window.setTimeout(() => {
+      void (async () => {
+        try {
+          const s = await fetchPondhopSession(joinCode);
+          if (cancelled) return;
+          setJoinPreview(s);
+          setJoinNotFound(false);
+        } catch (e) {
+          if (cancelled) return;
+          setJoinPreview(null);
+          setJoinNotFound(e instanceof PondhopRoomNotFoundError);
+        }
+      })();
+    }, 300);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t);
+    };
+  }, [joinCode]);
+
+  const resumeRows = useMemo(() => {
+    const rows = [...(mine?.in_progress ?? []), ...(mine?.open_lobby ?? [])];
+    return rows.slice(0, 4);
+  }, [mine]);
+
+  const trimmedName = name.trim();
+  const alreadySeated = joinCode.length === 4 && !!loadPlayerToken(joinCode);
+
+  async function handleJoin() {
+    if (alreadySeated && joinPreview) {
+      navigate(roomPath(joinCode, joinPreview.status));
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      const token = isAuthenticated ? await getApiAccessToken() : null;
+      const res = await joinPondhopSession(joinCode, trimmedName, token);
+      savePlayerToken(res.session_code, res.player_secret);
+      navigate(`/pondhop/lobby/${res.session_code}`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to join.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleCreate() {
+    setBusy(true);
+    setError(null);
+    try {
+      const token = await getApiAccessToken();
+      const res = await createPondhopSession(token, trimmedName ? { display_name: trimmedName } : {});
+      saveHostToken(res.short_code, res.host_secret);
+      savePlayerToken(res.short_code, res.player_secret);
+      navigate(`/pondhop/lobby/${res.short_code}`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to host.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function continueRoom(code: string, status: PondhopStatus, isOwner: boolean, secret: string | null) {
+    setBusy(true);
+    setError(null);
+    try {
+      if (isOwner && isAuthenticated) {
+        const token = await getApiAccessToken();
+        const res = await resumePondhopHost(token, code);
+        saveHostToken(res.short_code, res.host_secret);
+        if (res.player_secret) savePlayerToken(res.short_code, res.player_secret);
+        status = res.status;
+      } else if (secret) {
+        savePlayerToken(code, secret);
+      }
+      navigate(roomPath(code, status));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not resume that room.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="pondhop-app">
+      <div className="pondhop-shell">
+        <Stack gap="3">
+          <div className="pondhop-card-panel">
+            <Heading as="h1" size="lg">
+              🐸 Pondhop
+            </Heading>
+            <Text fontSize={APP_TEXT_SIZES.body} mt="1">
+              A two-player frog-and-fly card game. Share a room code and play on your phones.
+            </Text>
+          </div>
+
+          <Tabs.Root value={tab} onValueChange={(e) => setTab(e.value as EntryTab)}>
+            <Tabs.List {...APP_SHELL_TAB_LIST_PROPS}>
+              <Tabs.Trigger value="join" {...APP_SHELL_TAB_TRIGGER_PROPS}>
+                Join
+              </Tabs.Trigger>
+              <Tabs.Trigger value="host" {...APP_SHELL_TAB_TRIGGER_PROPS}>
+                Host
+              </Tabs.Trigger>
+              <Tabs.Trigger value="continue" {...APP_SHELL_TAB_TRIGGER_PROPS}>
+                Continue
+              </Tabs.Trigger>
+              {showLifetime ? (
+                <Tabs.Trigger value="lifetime" {...APP_SHELL_TAB_TRIGGER_PROPS}>
+                  Lifetime
+                </Tabs.Trigger>
+              ) : null}
+              <Tabs.Trigger value="help" {...APP_SHELL_TAB_TRIGGER_PROPS}>
+                How to play
+              </Tabs.Trigger>
+            </Tabs.List>
+          </Tabs.Root>
+
+          {tab === "join" || tab === "host" ? (
+            <div className="pondhop-card-panel">
+              <Stack gap="2">
+                <Input
+                  {...PANEL_FIELD_PROPS}
+                  placeholder="Your name"
+                  value={name}
+                  onChange={(e) => setName(sanitizeDisplayNameInput(e.target.value))}
+                />
+                {tab === "join" ? (
+                  <Input
+                    {...PANEL_FIELD_PROPS}
+                    placeholder="Room code"
+                    value={joinCode}
+                    onChange={(e) => setJoinCode(sanitizeRoomCodeInput(e.target.value))}
+                    autoCapitalize="characters"
+                  />
+                ) : null}
+                {joinNotFound ? (
+                  <Text fontSize={APP_TEXT_SIZES.helper}>No room with that code.</Text>
+                ) : null}
+                {joinPreview ? (
+                  <Text fontSize={APP_TEXT_SIZES.helper}>
+                    {joinPreview.players.map((p) => p.display_name).join(" vs ") || "Open room"} ·{" "}
+                    {statusLabel(joinPreview.status)}
+                  </Text>
+                ) : null}
+                {tab === "join" ? (
+                  <PondButton
+                    disabled={busy || joinCode.length !== 4 || (!alreadySeated && !trimmedName)}
+                    loading={busy}
+                    onClick={() => void handleJoin()}
+                  >
+                    {alreadySeated ? "Rejoin" : "Join room"}
+                  </PondButton>
+                ) : (
+                  <PondButton disabled={busy || !canHost} loading={busy} onClick={() => void handleCreate()}>
+                    {canHost ? "Create room" : "Sign in to host"}
+                  </PondButton>
+                )}
+              </Stack>
+            </div>
+          ) : null}
+
+          {tab === "continue" ? (
+            <div className="pondhop-card-panel">
+              <Stack gap="2">
+                {resumeRows.length === 0 && guestCodes.length === 0 ? (
+                  <Text fontSize={APP_TEXT_SIZES.body}>No games to continue on this device.</Text>
+                ) : null}
+                {resumeRows.map((row) => (
+                  <HStack key={row.short_code} justify="space-between">
+                    <Text fontSize={APP_TEXT_SIZES.body}>
+                      {row.short_code} · {statusLabel(row.status)}
+                    </Text>
+                    <PondButton
+                      size="sm"
+                      disabled={busy}
+                      onClick={() =>
+                        void continueRoom(row.short_code, row.status, row.is_owner, row.player_secret)
+                      }
+                    >
+                      Open
+                    </PondButton>
+                  </HStack>
+                ))}
+                {guestCodes
+                  .filter((code) => !resumeRows.some((row) => row.short_code === code))
+                  .map((code) => (
+                    <HStack key={code} justify="space-between">
+                      <Text fontSize={APP_TEXT_SIZES.body}>{code}</Text>
+                      <PondButton
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => void continueRoom(code, "lobby", false, loadPlayerToken(code))}
+                      >
+                        Open
+                      </PondButton>
+                    </HStack>
+                  ))}
+              </Stack>
+            </div>
+          ) : null}
+
+          {tab === "lifetime" && showLifetime ? (
+            <div className="pondhop-card-panel">
+              <PondhopLifetimeStatsPanel />
+            </div>
+          ) : null}
+
+          {tab === "help" ? (
+            <div className="pondhop-card-panel">
+              <PondhopHowToPlay />
+            </div>
+          ) : null}
+
+          {error ? (
+            <Text role="alert" fontSize={APP_TEXT_SIZES.helper}>
+              {error}
+            </Text>
+          ) : null}
+        </Stack>
+      </div>
+    </div>
+  );
+}

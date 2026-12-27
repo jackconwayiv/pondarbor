@@ -44,6 +44,7 @@ const GAME_HOME_PATHS = new Set([
   "/whatif",
   "/blinktwice",
   "/estates",
+  "/pondhop",
   "/qff",
   "/harbor",
   "/squalls",

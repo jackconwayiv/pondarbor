@@ -117,6 +117,7 @@ def serialize_me(user):
             "blinktwice_completed_session": profile.blinktwice_completed_session,
             "onesenough_completed_session": profile.onesenough_completed_session,
             "getranked_completed_session": profile.getranked_completed_session,
+            "pondhop_completed_session": profile.pondhop_completed_session,
             "queries_enrolled_session": profile.queries_enrolled_session,
             "meal_week_starts_on": profile.meal_week_starts_on,
             "meal_crud_partner_id": profile.meal_crud_partner_id,

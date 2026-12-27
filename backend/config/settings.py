@@ -85,6 +85,8 @@ CORS_ALLOW_HEADERS = list(default_headers) + [
     "x-getranked-host-token",
     "x-queries-player-token",
     "x-queries-host-token",
+    "x-pondhop-player-token",
+    "x-pondhop-host-token",
 ]
 
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
@@ -116,6 +118,7 @@ INSTALLED_APPS = [
     "onesenough.apps.OnesenoughConfig",
     "getranked.apps.GetrankedConfig",
     "queries.apps.QueriesConfig",
+    "pondhop.apps.PondhopConfig",
     "clicker.apps.ClickerConfig",
     "achievements.apps.AchievementsConfig",
     "qff.apps.QffConfig",

@@ -13,6 +13,7 @@ export const GAME_NAV_ITEMS: GameNavItem[] = [
   { to: "/getranked", label: "Get Ranked!", emoji: "📊" },
   { to: "/queries", label: "Comfy Queries", emoji: "🥐" },
   { to: "/estates", label: "Estates", emoji: "🏰" },
+  { to: "/pondhop", label: "Pondhop", emoji: "🐸" },
   {
     to: "/qff",
     label: "Quest For Fat IV (demo)",

@@ -103,6 +103,9 @@ const QueriesLobbyPage = lazy(() => import("./queries/QueriesLobbyPage"));
 const QueriesPlayPage = lazy(() => import("./queries/QueriesPlayPage"));
 const QueriesSoloPage = lazy(() => import("./queries/QueriesSoloPage"));
 const QueriesAdminPage = lazy(() => import("./queries/QueriesAdminPage"));
+const PondhopEntryPage = lazy(() => import("./pondhop/PondhopEntryPage"));
+const PondhopLobbyPage = lazy(() => import("./pondhop/PondhopLobbyPage"));
+const PondhopPlayPage = lazy(() => import("./pondhop/PondhopPlayPage"));
 const QffLayout = lazy(() => import("./qff/QffLayout"));
 const QffLobbyPage = lazy(() => import("./qff/QffLobbyPage"));
 const QffPlayersHandbookPage = lazy(
@@ -738,6 +741,14 @@ export const router = createAppRouter([
           { path: "solo", element: lazyRouteElement(<QueriesSoloPage />) },
           { path: "lobby/:code", element: lazyRouteElement(<QueriesLobbyPage />) },
           { path: "play/:code", element: lazyRouteElement(<QueriesPlayPage />) },
+        ],
+      },
+      {
+        path: "pondhop",
+        children: [
+          { index: true, element: lazyRouteElement(<PondhopEntryPage />) },
+          { path: "lobby/:code", element: lazyRouteElement(<PondhopLobbyPage />) },
+          { path: "play/:code", element: lazyRouteElement(<PondhopPlayPage />) },
         ],
       },
       {

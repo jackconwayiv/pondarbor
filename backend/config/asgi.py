@@ -20,6 +20,7 @@ from blinktwice.routing import websocket_urlpatterns as blinktwice_websocket_url
 from estates.routing import websocket_urlpatterns as estates_websocket_urlpatterns  # noqa: E402
 from getranked.routing import websocket_urlpatterns as getranked_websocket_urlpatterns  # noqa: E402
 from queries.routing import websocket_urlpatterns as queries_websocket_urlpatterns  # noqa: E402
+from pondhop.routing import websocket_urlpatterns as pondhop_websocket_urlpatterns  # noqa: E402
 from onesenough.routing import websocket_urlpatterns as onesenough_websocket_urlpatterns  # noqa: E402
 from qff.routing import websocket_urlpatterns as qff_websocket_urlpatterns  # noqa: E402
 from whatif.routing import websocket_urlpatterns as whatif_websocket_urlpatterns  # noqa: E402
@@ -32,6 +33,7 @@ websocket_urlpatterns = [
     *onesenough_websocket_urlpatterns,
     *getranked_websocket_urlpatterns,
     *queries_websocket_urlpatterns,
+    *pondhop_websocket_urlpatterns,
 ]
 
 application = ProtocolTypeRouter(

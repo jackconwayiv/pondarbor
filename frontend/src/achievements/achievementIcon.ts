@@ -14,6 +14,8 @@ const SLUG_TO_EMOJI: Record<string, string> = {
   getranked_got_ranked: "🏆",
   getranked_always_ranking: "📈",
   getranked_rank_and_file: "🗂️",
+  pondhop_bog_boss: "👑",
+  pondhop_pondhopper: "🪷",
   pondclicker_tier_1_pond: "🐌",
   pondclicker_tier_2_pond: "🦐",
   pondclicker_tier_3_pond: "🐟",

@@ -39,6 +39,7 @@ STARABLE_HOME_APP_PATHS = frozenset(
         "/onesenough",
         "/getranked",
         "/estates",
+        "/pondhop",
         "/qff",
         "/harbor",
         "/squalls",
@@ -108,6 +109,7 @@ class ProfileSerializer(serializers.Serializer):
     blinktwice_completed_session = serializers.BooleanField()
     onesenough_completed_session = serializers.BooleanField()
     getranked_completed_session = serializers.BooleanField()
+    pondhop_completed_session = serializers.BooleanField()
     queries_enrolled_session = serializers.BooleanField()
     meal_week_starts_on = serializers.IntegerField()
     meal_crud_partner_id = serializers.IntegerField(allow_null=True, required=False)

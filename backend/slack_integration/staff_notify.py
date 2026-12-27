@@ -13,6 +13,7 @@ from slack_integration.dm_queue import (
     EVENT_STAFF_ONESENOUGH_WORD,
     EVENT_STAFF_CONTACT,
     EVENT_STAFF_GETRANKED_TOPIC,
+    EVENT_STAFF_QUERIES_PROMPT,
     EVENT_STAFF_PENDING_MEMBER,
     EVENT_STAFF_WHATIF,
     EVENT_STAFF_ZODIAC,
@@ -21,6 +22,7 @@ from slack_integration.dm_queue import (
     ref_onesenough_word,
     ref_contact,
     ref_getranked_topic,
+    ref_queries_prompt,
     ref_question,
     ref_user,
 )
@@ -66,6 +68,10 @@ def onesenough_admin_url() -> str:
 
 def getranked_admin_url() -> str:
     return f"{pondarbor_origin()}/getranked/admin"
+
+
+def queries_admin_url() -> str:
+    return f"{pondarbor_origin()}/queries/admin"
 
 
 def _truncate_slack_text(text: str, *, max_len: int = 200) -> str:
@@ -387,6 +393,38 @@ def notify_staff_getranked_topic_proposed(*, topic) -> int:
         ),
         event_type=EVENT_STAFF_GETRANKED_TOPIC,
         ref_key=ref_getranked_topic(topic.id),
+    )
+
+
+def notify_staff_queries_prompt_proposed(*, prompt) -> int:
+    label = _proposer_label(prompt.proposed_by_id)
+    text = "\n".join(
+        [
+            f":eyes: *Comfy Queries* — {label} proposed a prompt for review.",
+            f"*Prompt:* `{_truncate_slack_text(prompt.text, max_len=120)}`",
+        ]
+    )
+    return notify_all_staff(
+        text=text,
+        blocks=_staff_dm_blocks(
+            line=text,
+            elements=[
+                _action_button(
+                    action_id="staff_queries_prompt_approve",
+                    text="Approve",
+                    value=str(prompt.id),
+                    style="primary",
+                ),
+                _action_button(
+                    action_id="staff_queries_prompt_reject",
+                    text="Reject",
+                    value=str(prompt.id),
+                ),
+                _link_button(text="Open Comfy Queries Admin", url=queries_admin_url()),
+            ],
+        ),
+        event_type=EVENT_STAFF_QUERIES_PROMPT,
+        ref_key=ref_queries_prompt(prompt.id),
     )
 
 

@@ -15,6 +15,8 @@ export type StaffPendingSummary = {
   pending_onesenough?: number;
   /** Pending Get Ranked! topic proposals. */
   pending_getranked?: number;
+  /** Pending Comfy Queries prompt proposals. */
+  pending_queries?: number;
   contact_messages_count: number;
   latest_contact_message_id: number | null;
   pending_zodiac_charts?: number;

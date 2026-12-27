@@ -83,6 +83,8 @@ CORS_ALLOW_HEADERS = list(default_headers) + [
     "x-onesenough-host-token",
     "x-getranked-player-token",
     "x-getranked-host-token",
+    "x-queries-player-token",
+    "x-queries-host-token",
 ]
 
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
@@ -113,6 +115,7 @@ INSTALLED_APPS = [
     "blinktwice.apps.BlinktwiceConfig",
     "onesenough.apps.OnesenoughConfig",
     "getranked.apps.GetrankedConfig",
+    "queries.apps.QueriesConfig",
     "clicker.apps.ClickerConfig",
     "achievements.apps.AchievementsConfig",
     "qff.apps.QffConfig",

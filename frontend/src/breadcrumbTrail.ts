@@ -143,6 +143,23 @@ export function getBreadcrumbItems(
     return [HOME, { label: "Get Ranked!" }];
   }
 
+  if (p === "/queries" || p.startsWith("/queries/")) {
+    if (p.startsWith("/queries/play/")) {
+      return null;
+    }
+    const queries = { label: "Comfy Queries", to: "/queries" };
+    if (p === "/queries/admin") {
+      return [HOME, queries, { label: "Admin" }];
+    }
+    if (p === "/queries/solo") {
+      return [HOME, queries, { label: "Solo" }];
+    }
+    if (p.startsWith("/queries/lobby/")) {
+      return [HOME, queries, { label: "Lobby" }];
+    }
+    return [HOME, { label: "Comfy Queries" }];
+  }
+
   if (p.startsWith("/meal")) {
     return [HOME, { label: "Meal Maestro" }];
   }

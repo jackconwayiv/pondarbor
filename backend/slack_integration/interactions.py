@@ -50,6 +50,11 @@ from getranked.actions import (
     approve_proposed_topic,
     reject_proposed_topic,
 )
+from queries.actions import (
+    QueriesActionError,
+    approve_proposed_prompt,
+    reject_proposed_prompt,
+)
 from onesenough.actions import (
     OnesEnoughActionError,
     approve_proposed_secret_word,
@@ -293,6 +298,14 @@ def _run_action(*, user: User, action_id: str, value: str, payload: dict) -> Non
         reject_proposed_topic(staff_user=user, topic_id=int(value))
         notify_slack_action_confirmation(user=user, text="Get Ranked! topic rejected.")
         return
+    if action_id == "staff_queries_prompt_approve":
+        approve_proposed_prompt(staff_user=user, prompt_id=int(value))
+        notify_slack_action_confirmation(user=user, text="Comfy Queries prompt approved ✓")
+        return
+    if action_id == "staff_queries_prompt_reject":
+        reject_proposed_prompt(staff_user=user, prompt_id=int(value))
+        notify_slack_action_confirmation(user=user, text="Comfy Queries prompt rejected.")
+        return
     if action_id == "staff_contact_ack":
         acknowledge_contact_message(staff_user=user, message_id=int(value))
         notify_slack_action_confirmation(user=user, text="Contact message marked read ✓")
@@ -333,6 +346,7 @@ def _handle_block_actions(payload: dict) -> HttpResponse:
         BlinkTwiceActionError,
         OnesEnoughActionError,
         GetRankedActionError,
+        QueriesActionError,
         ContactActionError,
     ) as exc:
         _confirm_action(user=user, text=exc.message, action_id=action_id)

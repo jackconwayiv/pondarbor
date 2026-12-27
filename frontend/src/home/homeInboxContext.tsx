@@ -179,6 +179,17 @@ function deriveHomeInbox(
             : `${pendingGetRanked} Get Ranked! topic proposals are awaiting review.`,
       });
     }
+    const pendingQueries = s.pending_queries ?? 0;
+    if (pendingQueries > 0) {
+      prompts.push({
+        id: "staff-pending-queries",
+        to: "/queries/admin",
+        text:
+          pendingQueries === 1
+            ? "1 Comfy Queries prompt proposal is awaiting review."
+            : `${pendingQueries} Comfy Queries prompt proposals are awaiting review.`,
+      });
+    }
     const pendingZodiac = s.pending_zodiac_charts ?? 0;
     if (pendingZodiac > 0) {
       prompts.push({

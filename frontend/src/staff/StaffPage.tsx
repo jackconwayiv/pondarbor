@@ -355,6 +355,16 @@ export default function StaffPage() {
                     textDecoration="underline"
                     color="fg"
                   >
+                    <RouterLink to="/queries/admin">
+                      Comfy Queries prompt admin
+                    </RouterLink>
+                  </ChakraLink>
+                  <ChakraLink
+                    asChild
+                    fontSize="sm"
+                    textDecoration="underline"
+                    color="fg"
+                  >
                     <RouterLink to="/staff/zodiac">
                       Zodiackary chart import
                     </RouterLink>

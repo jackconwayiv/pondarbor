@@ -117,6 +117,7 @@ def serialize_me(user):
             "blinktwice_completed_session": profile.blinktwice_completed_session,
             "onesenough_completed_session": profile.onesenough_completed_session,
             "getranked_completed_session": profile.getranked_completed_session,
+            "queries_enrolled_session": profile.queries_enrolled_session,
             "meal_week_starts_on": profile.meal_week_starts_on,
             "meal_crud_partner_id": profile.meal_crud_partner_id,
             "meal_crud_partner_label": meal_crud_partner_label_for_profile(profile),
@@ -202,6 +203,8 @@ def _staff_pending_summary_payload():
     from blinktwice.models import ReviewStatus as BlinkTwiceReviewStatus
     from getranked.models import GetRankedTopic
     from getranked.models import ReviewStatus as GetRankedReviewStatus
+    from queries.models import QueryPrompt
+    from queries.models import ReviewStatus as QueriesReviewStatus
     from onesenough.models import OnesEnoughSecretWord, OnesEnoughWaitingMarquee
     from onesenough.models import ReviewStatus as OnesEnoughReviewStatus
     from whatif.models import WhatIfQuestion
@@ -227,6 +230,9 @@ def _staff_pending_summary_payload():
     pending_getranked = GetRankedTopic.objects.filter(
         review_status=GetRankedReviewStatus.PENDING, deleted_at__isnull=True
     ).count()
+    pending_queries = QueryPrompt.objects.filter(
+        review_status=QueriesReviewStatus.PENDING, deleted_at__isnull=True
+    ).count()
     unread_messages = ContactMessage.objects.filter(read_at__isnull=True)
     contact_agg = unread_messages.aggregate(
         contact_messages_count=Count("id"),
@@ -242,6 +248,7 @@ def _staff_pending_summary_payload():
         "pending_blinktwice": pending_blinktwice,
         "pending_onesenough": pending_onesenough,
         "pending_getranked": pending_getranked,
+        "pending_queries": pending_queries,
         "contact_messages_count": contact_agg["contact_messages_count"] or 0,
         "latest_contact_message_id": contact_agg["latest_contact_message_id"],
         "pending_zodiac_charts": pending_zodiac_charts,

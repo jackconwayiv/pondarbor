@@ -11,6 +11,7 @@ export const GAME_NAV_ITEMS: GameNavItem[] = [
   { to: "/blinktwice", label: "Blink Twice", emoji: "👀" },
   { to: "/onesenough", label: "One's Enough", emoji: "1️⃣" },
   { to: "/getranked", label: "Get Ranked!", emoji: "📊" },
+  { to: "/queries", label: "Comfy Queries", emoji: "🥐" },
   { to: "/estates", label: "Estates", emoji: "🏰" },
   {
     to: "/qff",

@@ -207,6 +207,8 @@ function isDesktopNavRouteActive(
       return pathname === "/whatif" || pathname.startsWith("/whatif/");
     case "/blinktwice":
       return pathname === "/blinktwice" || pathname.startsWith("/blinktwice/");
+    case "/queries":
+      return pathname === "/queries" || pathname.startsWith("/queries/");
     case "/about":
       return pathname === "/about";
     case "/explore":
@@ -502,6 +504,9 @@ export default function AppLayout() {
   const isGetRankedTableRoute =
     location.pathname.startsWith("/getranked/play/") ||
     location.pathname.startsWith("/getranked/lobby/");
+  const isQueriesTableRoute =
+    location.pathname.startsWith("/queries/play/") ||
+    location.pathname.startsWith("/queries/lobby/");
   const isScorenadoGameRoute = /^\/scorenado\/game\/[^/]+$/.test(
     location.pathname,
   );
@@ -1001,6 +1006,7 @@ export default function AppLayout() {
               isEstatesPlayRoute ||
               isBlinkTwiceTableRoute ||
               isGetRankedTableRoute ||
+              isQueriesTableRoute ||
               isClickerPlayRoute ||
               isScorenadoGameRoute ||
               hideSquallsBreadcrumbs
@@ -1028,6 +1034,7 @@ export default function AppLayout() {
           isEstatesPlayRoute ||
           isBlinkTwiceTableRoute ||
           isGetRankedTableRoute ||
+          isQueriesTableRoute ||
           isScorenadoGameRoute ||
           hideSquallsBreadcrumbs
             ? { p: 0 }
@@ -1051,6 +1058,7 @@ export default function AppLayout() {
             isWhatIfPlayOrHandRoute ||
             isBlinkTwiceTableRoute ||
             isGetRankedTableRoute ||
+            isQueriesTableRoute ||
             hideSquallsBreadcrumbs
           ) ? (
             <Box {...APP_SHELL_CONTENT_MAX_PROPS} px={{ base: "2", md: "2" }}>

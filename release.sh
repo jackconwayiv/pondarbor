@@ -53,4 +53,5 @@ python3 manage.py migrate
 python3 manage.py seed_blinktwice_content
 python3 manage.py seed_onesenough_content
 python3 manage.py seed_getranked_content
+python3 manage.py seed_queries_content
 exec true

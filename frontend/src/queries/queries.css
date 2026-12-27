@@ -1,0 +1,134 @@
+/* Comfy Queries: Danish bakery / coffeehouse / cottagecore.
+   Cream paper, butter, cinnamon, coffee, sage. Scoped under .queries-bakery. */
+
+@import "@fontsource/fraunces/latin-500.css";
+@import "@fontsource/fraunces/latin-600.css";
+@import "@fontsource/fraunces/latin-700.css";
+@import "@fontsource/nunito/latin-400.css";
+@import "@fontsource/nunito/latin-600.css";
+@import "@fontsource/nunito/latin-700.css";
+
+.queries-bakery {
+  --qb-cream: #f6efe4;
+  --qb-paper: #fffaf3;
+  --qb-butter: #f0d9a6;
+  --qb-cinnamon: #a15c38;
+  --qb-coffee: #4a3428;
+  --qb-sage: #6d7d62;
+  --qb-sage-soft: #dce3d4;
+  --qb-muted: #7a6558;
+  --qb-line: #e4d3c0;
+  --qb-serif: "Fraunces", "Palatino Linotype", Palatino, serif;
+  --qb-sans: "Nunito", "Trebuchet MS", sans-serif;
+  font-family: var(--qb-sans);
+  color: var(--qb-coffee);
+  background:
+    radial-gradient(ellipse at top, rgba(255, 250, 240, 0.9), rgba(232, 206, 168, 0.35)),
+    var(--qb-cream);
+}
+
+.queries-bakery,
+.queries-bakery :where(h1, h2, h3, h4, h5, h6, p, span, label, button, input, textarea, select, a, div) {
+  font-family: var(--qb-sans);
+}
+
+.queries-bakery h1,
+.queries-bakery h2,
+.queries-bakery .queries-prompt {
+  font-family: var(--qb-serif);
+}
+
+.queries-bakery__canvas {
+  background: transparent !important;
+}
+
+.queries-bakery__tray {
+  background: var(--qb-paper) !important;
+  border-color: var(--qb-line) !important;
+  box-shadow: 0 10px 30px rgba(74, 52, 40, 0.08) !important;
+  color: var(--qb-coffee);
+}
+
+.queries-card {
+  background: #fffdf8;
+  border: 1px solid var(--qb-line);
+  border-radius: 1rem;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8);
+}
+
+.queries-prompt {
+  font-size: clamp(1.35rem, 4vw, 1.9rem);
+  line-height: 1.35;
+  font-weight: 600;
+  color: var(--qb-coffee);
+}
+
+.queries-kicker {
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--qb-cinnamon);
+}
+
+.queries-avatar {
+  background: var(--qb-butter);
+  border: 1px solid var(--qb-line);
+}
+
+.queries-room-code {
+  font-family: var(--qb-serif);
+  font-weight: 700;
+  font-size: 1.35rem;
+  letter-spacing: 0.18em;
+  padding: 0.15rem 0.5rem;
+  border-radius: 0.6rem;
+  background: var(--qb-butter);
+  color: var(--qb-coffee);
+}
+
+.queries-banner {
+  border-radius: 0.8rem;
+  border: 1px solid var(--qb-sage);
+  background: var(--qb-sage-soft);
+}
+
+.queries-error {
+  color: var(--qb-cinnamon);
+}
+
+.queries-heart {
+  color: var(--qb-cinnamon);
+}
+
+.queries-roster {
+  max-height: 14rem;
+  overflow: auto;
+}
+
+.queries-seat {
+  border: 1px solid var(--qb-line);
+  border-radius: 0.8rem;
+  padding: 0.4rem 0.5rem;
+  background: #fffaf3;
+}
+
+.queries-seat--reader {
+  border-color: var(--qb-cinnamon);
+  background: #f8ead8;
+}
+
+.queries-muted {
+  color: var(--qb-muted);
+}
+
+.queries-tabs {
+  background: var(--qb-paper) !important;
+  border-color: var(--qb-line) !important;
+}
+
+.queries-bakery [role="tab"][data-selected],
+.queries-bakery [role="tab"][aria-selected="true"] {
+  background: var(--qb-cinnamon) !important;
+  color: #fffaf3 !important;
+}

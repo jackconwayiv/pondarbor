@@ -15,6 +15,7 @@ EVENT_STAFF_BLINKTWICE_WORD = "staff_blinktwice_word"
 EVENT_STAFF_BLINKTWICE_PROMPT = "staff_blinktwice_prompt"
 EVENT_STAFF_ONESENOUGH_WORD = "staff_onesenough_word"
 EVENT_STAFF_GETRANKED_TOPIC = "staff_getranked_topic"
+EVENT_STAFF_QUERIES_PROMPT = "staff_queries_prompt"
 
 
 def ref_user(user_id: int) -> str:
@@ -51,6 +52,10 @@ def ref_onesenough_word(word_id: int) -> str:
 
 def ref_getranked_topic(topic_id: int) -> str:
     return f"getranked_topic:{topic_id}"
+
+
+def ref_queries_prompt(prompt_id: int) -> str:
+    return f"queries_prompt:{prompt_id}"
 
 
 def cancel_slack_dm_queue_items(

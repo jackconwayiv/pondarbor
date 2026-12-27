@@ -163,7 +163,14 @@ export type PondhopLifetimeStats = {
   games_completed: number;
   wins: number;
   losses: number;
+  endurance_wins: number;
+  victory_wins: number;
+  exhaustion_losses: number;
+  defeat_losses: number;
   flies_claimed: number;
   frogs_scored: number;
   formations_scored: number;
+  formations_1: number;
+  formations_2: number;
+  formations_3: number;
 };

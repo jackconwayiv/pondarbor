@@ -22,9 +22,16 @@ class PondhopUserStatsAdmin(admin.ModelAdmin):
         "games_completed",
         "wins",
         "losses",
+        "endurance_wins",
+        "victory_wins",
+        "exhaustion_losses",
+        "defeat_losses",
         "flies_claimed",
         "frogs_scored",
         "formations_scored",
+        "formations_1",
+        "formations_2",
+        "formations_3",
         "updated_at",
     )
     search_fields = ("user__email",)

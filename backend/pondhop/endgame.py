@@ -12,9 +12,16 @@ COUNTER_FIELDS = (
     "games_completed",
     "wins",
     "losses",
+    "endurance_wins",
+    "victory_wins",
+    "exhaustion_losses",
+    "defeat_losses",
     "flies_claimed",
     "frogs_scored",
     "formations_scored",
+    "formations_1",
+    "formations_2",
+    "formations_3",
 )
 
 COMPLETED_REASONS = frozenset((constants.ENDED_VICTORY, constants.ENDED_EXHAUSTION))
@@ -45,6 +52,7 @@ def is_rules_complete(session: PondhopSession, state: dict | None = None) -> boo
 
 def scoring_counts_for_player(state: dict, player_id: int) -> dict[str, int]:
     flies = frogs = formations = 0
+    formations_by_points = {1: 0, 2: 0, 3: 0}
     for event in state.get("events") or []:
         payload = event.get("payload") or {}
         if int(payload.get("player_id") or 0) != int(player_id):
@@ -56,11 +64,26 @@ def scoring_counts_for_player(state: dict, player_id: int) -> dict[str, int]:
             frogs += 1
         elif event_type == "score_formation":
             formations += 1
+            points = int(payload.get("points") or 0)
+            if points in formations_by_points:
+                formations_by_points[points] += 1
     return {
         "flies_claimed": flies,
         "frogs_scored": frogs,
         "formations_scored": formations,
+        "formations_1": formations_by_points[1],
+        "formations_2": formations_by_points[2],
+        "formations_3": formations_by_points[3],
     }
+
+
+def result_split_for_player(ended_reason: str, won: bool) -> dict[str, int]:
+    """Map a rules-complete ending to Endurance/Victory wins or Exhaustion/Defeat losses."""
+    if ended_reason == constants.ENDED_EXHAUSTION:
+        return {"endurance_wins": 1} if won else {"exhaustion_losses": 1}
+    if ended_reason == constants.ENDED_VICTORY:
+        return {"victory_wins": 1} if won else {"defeat_losses": 1}
+    return {}
 
 
 def mark_pondhop_completion_for_session_users(session_id: int) -> None:
@@ -96,6 +119,7 @@ def record_completed_game(session: PondhopSession, players: list[PondhopPlayer] 
             games_completed=1,
             wins=1 if won else 0,
             losses=0 if won else 1,
+            **result_split_for_player(session.ended_reason, won),
             **counts,
         )
     session.stats_recorded_at = timezone.now()

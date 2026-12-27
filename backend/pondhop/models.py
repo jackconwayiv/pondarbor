@@ -92,9 +92,16 @@ class PondhopUserStats(models.Model):
     games_completed = models.PositiveIntegerField(default=0)
     wins = models.PositiveIntegerField(default=0)
     losses = models.PositiveIntegerField(default=0)
+    endurance_wins = models.PositiveIntegerField(default=0)
+    victory_wins = models.PositiveIntegerField(default=0)
+    exhaustion_losses = models.PositiveIntegerField(default=0)
+    defeat_losses = models.PositiveIntegerField(default=0)
     flies_claimed = models.PositiveIntegerField(default=0)
     frogs_scored = models.PositiveIntegerField(default=0)
     formations_scored = models.PositiveIntegerField(default=0)
+    formations_1 = models.PositiveIntegerField(default=0)
+    formations_2 = models.PositiveIntegerField(default=0)
+    formations_3 = models.PositiveIntegerField(default=0)
     updated_at = models.DateTimeField(auto_now=True)
 
     def __str__(self) -> str:

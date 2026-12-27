@@ -45,7 +45,11 @@ export function PondhopLifetimeStatsGrid({
         </Text>
         <StatRow label="Games completed" value={stats.games_completed} />
         <StatRow label="Wins" value={stats.wins} />
+        <StatRow label="Wins by Endurance" value={stats.endurance_wins} />
+        <StatRow label="Wins by Victory" value={stats.victory_wins} />
         <StatRow label="Losses" value={stats.losses} />
+        <StatRow label="Losses by Exhaustion" value={stats.exhaustion_losses} />
+        <StatRow label="Losses by Defeat" value={stats.defeat_losses} />
         <StatRow label="Win rate" value={winRateLabel(stats)} />
         <StatRow label="Pondhopper" value={`${Math.min(stats.games_completed, 5)} / 5`} />
       </Stack>
@@ -56,6 +60,9 @@ export function PondhopLifetimeStatsGrid({
         <StatRow label="Flies claimed" value={stats.flies_claimed} />
         <StatRow label="Finished frogs" value={stats.frogs_scored} />
         <StatRow label="Formations" value={stats.formations_scored} />
+        <StatRow label="1-formations formed" value={stats.formations_1} />
+        <StatRow label="2-formations formed" value={stats.formations_2} />
+        <StatRow label="3-formations formed" value={stats.formations_3} />
       </Stack>
     </SimpleGrid>
   );

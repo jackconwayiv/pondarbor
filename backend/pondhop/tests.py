@@ -398,7 +398,9 @@ class LifetimeStatsTests(TestCase):
             events=[
                 {"type": "score", "payload": {"player_id": host_player.id, "source": "fly"}},
                 {"type": "score_frog", "payload": {"player_id": host_player.id}},
-                {"type": "score_formation", "payload": {"player_id": guest_player.id}},
+                {"type": "score_formation", "payload": {"player_id": guest_player.id, "points": 2}},
+                {"type": "score_formation", "payload": {"player_id": host_player.id, "points": 1}},
+                {"type": "score_formation", "payload": {"player_id": host_player.id, "points": 3}},
                 {"type": "score", "payload": {"player_id": host_player.id, "source": "frog", "points": 1}},
             ],
         )
@@ -414,11 +416,24 @@ class LifetimeStatsTests(TestCase):
         self.assertEqual(host_stats.losses, 0)
         self.assertEqual(host_stats.flies_claimed, 1)
         self.assertEqual(host_stats.frogs_scored, 1)
-        self.assertEqual(host_stats.formations_scored, 0)
+        self.assertEqual(host_stats.victory_wins, 1)
+        self.assertEqual(host_stats.endurance_wins, 0)
+        self.assertEqual(host_stats.defeat_losses, 0)
+        self.assertEqual(host_stats.exhaustion_losses, 0)
+        self.assertEqual(host_stats.formations_scored, 2)
+        self.assertEqual(host_stats.formations_1, 1)
+        self.assertEqual(host_stats.formations_2, 0)
+        self.assertEqual(host_stats.formations_3, 1)
         self.assertEqual(guest_stats.games_completed, 1)
         self.assertEqual(guest_stats.wins, 0)
         self.assertEqual(guest_stats.losses, 1)
+        self.assertEqual(guest_stats.victory_wins, 0)
+        self.assertEqual(guest_stats.defeat_losses, 1)
+        self.assertEqual(guest_stats.exhaustion_losses, 0)
         self.assertEqual(guest_stats.formations_scored, 1)
+        self.assertEqual(guest_stats.formations_1, 0)
+        self.assertEqual(guest_stats.formations_2, 1)
+        self.assertEqual(guest_stats.formations_3, 0)
         self.assertTrue(Profile.objects.get(user=self.host).pondhop_completed_session)
 
     def test_guest_seat_is_skipped_but_signed_in_player_counts(self):
@@ -429,11 +444,37 @@ class LifetimeStatsTests(TestCase):
 
         record_completed_game_and_achievements(session)
 
-        self.assertEqual(PondhopUserStats.objects.get(user=self.host).wins, 1)
+        host_stats = PondhopUserStats.objects.get(user=self.host)
+        self.assertEqual(host_stats.wins, 1)
+        self.assertEqual(host_stats.endurance_wins, 1)
+        self.assertEqual(host_stats.victory_wins, 0)
+        self.assertEqual(host_stats.exhaustion_losses, 0)
         self.assertFalse(PondhopUserStats.objects.filter(user=self.guest_user).exists())
         self.assertTrue(
             UserAchievement.objects.filter(user=self.host, achievement__slug="pondhop_bog_boss").exists()
         )
+
+    def test_exhaustion_records_endurance_win_and_exhaustion_loss(self):
+        session, host_player, guest_player = self._session_with_players(
+            guest_user=self.guest_user,
+            code="EXHS",
+        )
+        session.ended_reason = "exhaustion"
+        session.state = _ended_state(winner_id=guest_player.id, loser_id=host_player.id)
+        session.save(update_fields=["ended_reason", "state", "updated_at"])
+
+        self.assertTrue(record_completed_game(session))
+
+        host_stats = PondhopUserStats.objects.get(user=self.host)
+        guest_stats = PondhopUserStats.objects.get(user=self.guest_user)
+        self.assertEqual(host_stats.losses, 1)
+        self.assertEqual(host_stats.exhaustion_losses, 1)
+        self.assertEqual(host_stats.defeat_losses, 0)
+        self.assertEqual(host_stats.endurance_wins, 0)
+        self.assertEqual(guest_stats.wins, 1)
+        self.assertEqual(guest_stats.endurance_wins, 1)
+        self.assertEqual(guest_stats.victory_wins, 0)
+        self.assertEqual(guest_stats.exhaustion_losses, 0)
 
     def test_stale_close_does_not_count(self):
         session, host_player, guest_player = self._session_with_players(
@@ -494,3 +535,10 @@ class LifetimeStatsTests(TestCase):
         empty = client.get("/api/v1/pondhop/lifetime-stats/")
         self.assertEqual(empty.status_code, 200)
         self.assertEqual(empty.json()["games_completed"], 0)
+        self.assertEqual(empty.json()["endurance_wins"], 0)
+        self.assertEqual(empty.json()["victory_wins"], 0)
+        self.assertEqual(empty.json()["exhaustion_losses"], 0)
+        self.assertEqual(empty.json()["defeat_losses"], 0)
+        self.assertEqual(empty.json()["formations_1"], 0)
+        self.assertEqual(empty.json()["formations_2"], 0)
+        self.assertEqual(empty.json()["formations_3"], 0)

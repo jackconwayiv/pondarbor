@@ -393,7 +393,13 @@ class LobbyAndStartTests(GetRankedGameTestBase):
         self._create_room(guests=2)
         guest = next(pid for pid in self._player_ids() if pid != self.host_player_id)
         guest_token = self.tokens[guest]
-        self._err({"type": "remove_player", "target_player_id": guest}, code=403, player_id=guest)
+        denied = APIClient().post(
+            f"/api/v1/getranked/sessions/{self.code}/action/",
+            {"type": "remove_player", "target_player_id": guest},
+            format="json",
+            HTTP_X_GETRANKED_PLAYER_TOKEN=guest_token,
+        )
+        self.assertEqual(denied.status_code, 403, denied.content)
         self._err(
             {"type": "remove_player", "target_player_id": self.host_player_id},
             host=True,
@@ -423,7 +429,14 @@ class LobbyAndStartTests(GetRankedGameTestBase):
         self._create_room(guests=2)
         self._err({"type": "set_options", "mode": "head_to_head"}, host=True)
         self._err({"type": "set_options", "rounds_per_player": 4}, host=True)
-        self._err({"type": "set_options", "mode": "competitive"}, code=403, player_id=self.host_player_id)
+        guest = APIClient()
+        denied = guest.post(
+            f"/api/v1/getranked/sessions/{self.code}/action/",
+            {"type": "set_options", "mode": "competitive"},
+            format="json",
+            HTTP_X_GETRANKED_PLAYER_TOKEN=self.tokens[self.host_player_id],
+        )
+        self.assertEqual(denied.status_code, 403, denied.content)
 
     def test_default_collaborative(self):
         self._create_room(guests=3)
@@ -992,9 +1005,28 @@ class ConsumerPresenceTests(TransactionTestCase):
         app = URLRouter(websocket_urlpatterns)
 
         async def run():
-            anon = WebsocketCommunicator(app, "/api/v1/getranked/ws/session/WSWS/")
-            connected, _ = await anon.connect()
+            missing = WebsocketCommunicator(app, "/api/v1/getranked/ws/session/NONE/")
+            connected, _ = await missing.connect()
             self.assertFalse(connected)
+
+            spectator = WebsocketCommunicator(app, "/api/v1/getranked/ws/session/WSWS/")
+            connected, _ = await spectator.connect()
+            self.assertTrue(connected)
+            hello = await spectator.receive_json_from()
+            self.assertEqual(hello["type"], "connected")
+            tv_count = await database_sync_to_async(
+                lambda: GetRankedSession.objects.get(id=session.id).tv_connection_count
+            )()
+            self.assertEqual(tv_count, 1)
+            seat_count = await database_sync_to_async(
+                lambda: GetRankedPlayer.objects.get(id=player.id).connection_count
+            )()
+            self.assertEqual(seat_count, 0)
+            await spectator.disconnect()
+            tv_count = await database_sync_to_async(
+                lambda: GetRankedSession.objects.get(id=session.id).tv_connection_count
+            )()
+            self.assertEqual(tv_count, 0)
 
             comm = WebsocketCommunicator(
                 app, f"/api/v1/getranked/ws/session/WSWS/?player_token={player.player_secret}"
@@ -1011,3 +1043,126 @@ class ConsumerPresenceTests(TransactionTestCase):
 
         async_to_sync(run)()
         self.assertEqual(GetRankedPlayer.objects.get(id=player.id).connection_count, 0)
+
+
+class TvHostAndAwardTests(GetRankedGameTestBase):
+    def test_tv_create_does_not_seat_the_owner(self):
+        res = self.client.post(
+            "/api/v1/getranked/sessions/", {"tv_hosted": True}, format="json"
+        )
+        self.assertEqual(res.status_code, 201, res.content)
+        data = res.json()
+        self.assertIsNone(data["player"])
+        self.assertIsNone(data["player_secret"])
+        self.assertTrue(data["tv_hosted"])
+        self.code = data["short_code"]
+        self.host_secret = data["host_secret"]
+        self.assertEqual(GetRankedPlayer.objects.filter(session__short_code=self.code).count(), 0)
+        public = self.client.get(f"/api/v1/getranked/sessions/{self.code}/").json()
+        self.assertEqual(public["players"], [])
+        self.assertTrue(public["tv_hosted"])
+        self.assertNotIn("rankings", public["state"])
+
+    def test_owner_joins_tv_room_and_can_start_without_host_token(self):
+        created = self.client.post(
+            "/api/v1/getranked/sessions/", {"tv_hosted": True}, format="json"
+        ).json()
+        self.code = created["short_code"]
+        joined = self.client.post(
+            f"/api/v1/getranked/sessions/{self.code}/join/",
+            {"display_name": "Host"},
+            format="json",
+        )
+        self.assertEqual(joined.status_code, 201, joined.content)
+        self.host_player_id = joined.json()["player"]["id"]
+        self.tokens[self.host_player_id] = joined.json()["player_secret"]
+        self.assertTrue(joined.json()["player"]["is_host"])
+        guest = APIClient().post(
+            f"/api/v1/getranked/sessions/{self.code}/join/",
+            {"display_name": "Guest"},
+            format="json",
+        )
+        self.tokens[guest.json()["player"]["id"]] = guest.json()["player_secret"]
+        self._connect_all()
+        started = self.client.post(
+            f"/api/v1/getranked/sessions/{self.code}/action/",
+            {"type": "start_game"},
+            format="json",
+        )
+        self.assertEqual(started.status_code, 200, started.content)
+        self.assertEqual(started.json()["status"], "ranking")
+
+    def test_tv_client_cannot_run_host_actions(self):
+        self._create_room(guests=1)
+        denied = APIClient().post(
+            f"/api/v1/getranked/sessions/{self.code}/action/",
+            {"type": "start_game"},
+            format="json",
+        )
+        self.assertEqual(denied.status_code, 403, denied.content)
+
+    def test_public_state_hides_live_rankings_and_records_timer(self):
+        self._create_room(guests=2, mode="competitive", rounds_per_player=1)
+        self._start()
+        state = self._state()
+        self.assertTrue(state.get("round_started_at"))
+        public = APIClient().get(f"/api/v1/getranked/sessions/{self.code}/").json()
+        self.assertEqual(public["state"]["cards"], [])
+        self.assertTrue(public["state"]["waiting_for_subject"])
+        self.assertTrue(public["state"]["round_started_at"])
+        subject = self._subject()
+        ranking = self._cards()
+        self._ok({"type": "submit_ranking", "ranking": ranking}, player_id=subject)
+        public = APIClient().get(f"/api/v1/getranked/sessions/{self.code}/").json()
+        self.assertEqual(len(public["state"]["cards"]), 5)
+        self.assertNotIn(str(subject), public["state"].get("rankings") or {})
+        self.assertTrue(self._state().get("guessing_opened_at"))
+        self.assertIn(str(subject), self._state().get("lock_in_at") or {})
+
+    def test_completed_game_includes_awards(self):
+        self._create_room(guests=1, rounds_per_player=1)
+        self._start()
+        for _ in range(6):
+            subject = self._subject()
+            order = self._cards()
+            self._ok({"type": "submit_ranking", "ranking": order}, player_id=subject)
+            guesser = self._guessers()[0]
+            self._ok({"type": "submit_ranking", "ranking": order}, player_id=guesser)
+            self._next()
+        session = self._session()
+        self.assertEqual(session.status, Status.ENDED)
+        awards = (session.state.get("final") or {}).get("awards") or {}
+        self.assertEqual(awards.get("mode"), "competitive")
+        self.assertTrue(awards.get("most_nailed_it"))
+        public = APIClient().get(f"/api/v1/getranked/sessions/{self.code}/").json()
+        self.assertEqual(public["state"]["final"]["awards"]["mode"], "competitive")
+
+    def test_phone_create_still_seats_the_host(self):
+        self._create_room(guests=0)
+        self.assertEqual(len(self._player_ids()), 1)
+        self.assertTrue(
+            GetRankedPlayer.objects.get(id=self.host_player_id).user_id == self.host_user.id
+        )
+
+    def test_signed_in_player_can_rejoin_after_start(self):
+        self._create_room(guests=2, guest_accounts=True)
+        self._start()
+        guest = self.guest_users[0]
+        guest_client = APIClient()
+        guest_client.force_authenticate(guest)
+        seat = GetRankedPlayer.objects.get(session__short_code=self.code, user_id=guest.id)
+        rejoined = guest_client.post(f"/api/v1/getranked/sessions/{self.code}/rejoin/", format="json")
+        self.assertEqual(rejoined.status_code, 200, rejoined.content)
+        self.assertEqual(rejoined.json()["player_secret"], str(seat.player_secret))
+        self.assertEqual(rejoined.json()["player"]["id"], seat.id)
+        self.assertNotIn("host_secret", rejoined.json())
+        owner = self.client.post(f"/api/v1/getranked/sessions/{self.code}/rejoin/", format="json")
+        self.assertEqual(owner.status_code, 200, owner.content)
+        self.assertEqual(owner.json()["player_secret"], self.tokens[self.host_player_id])
+        self.assertEqual(owner.json()["host_secret"], self.host_secret)
+        stranger = APIClient()
+        stranger.force_authenticate(_approved_user("stranger@example.com"))
+        denied = stranger.post(f"/api/v1/getranked/sessions/{self.code}/rejoin/", format="json")
+        self.assertEqual(denied.status_code, 404, denied.content)
+        anonymous = APIClient().post(f"/api/v1/getranked/sessions/{self.code}/rejoin/", format="json")
+        self.assertIn(anonymous.status_code, (401, 403), anonymous.content)

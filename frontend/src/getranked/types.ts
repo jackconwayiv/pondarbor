@@ -120,6 +120,35 @@ export type GetRankedFinal = {
   grade?: number | null;
   standings: GetRankedStanding[];
   roster: GetRankedRosterEntry[];
+  awards?: GetRankedAwards | null;
+};
+
+export type GetRankedAwardPlayer = {
+  player_id: number;
+  display_name: string;
+  points_per_second?: number;
+  count?: number;
+};
+
+export type GetRankedAwardRound = {
+  round: number;
+  subject_player_id?: number | null;
+  subject_name?: string;
+  distance?: number;
+  points?: number;
+  player_id?: number | null;
+  display_name?: string;
+  seconds?: number;
+};
+
+export type GetRankedAwards = {
+  mode: "competitive" | "collaborative";
+  best_pace?: GetRankedAwardPlayer[];
+  most_nailed_it?: GetRankedAwardPlayer[];
+  furthest_off?: GetRankedAwardRound[];
+  nailed_it_rounds?: number[];
+  fastest_subject?: GetRankedAwardRound[];
+  fastest_ranker?: GetRankedAwardRound[];
 };
 
 export type GetRankedYouState = {
@@ -188,6 +217,10 @@ export type GetRankedGameState = {
   final: GetRankedFinal | null;
   ended_reason: string;
   host_player_id: number | null;
+  tv_hosted?: boolean;
+  tv_connected?: boolean;
+  round_started_at?: string | null;
+  ranker_confirmed?: boolean;
   you?: GetRankedYouState;
   your_lifetime?: GetRankedLifetimeSnapshot;
 };
@@ -210,12 +243,15 @@ export type GetRankedSessionState = {
   state: GetRankedGameState;
   created_at: string;
   updated_at: string;
+  tv_hosted?: boolean;
+  tv_connected?: boolean;
+  viewer_is_owner?: boolean;
 };
 
 export type GetRankedCreateResponse = GetRankedSessionState & {
   host_secret: string;
-  player_secret: string;
-  player: GetRankedPlayer;
+  player_secret: string | null;
+  player: GetRankedPlayer | null;
 };
 
 export type GetRankedJoinResponse = {
@@ -223,6 +259,8 @@ export type GetRankedJoinResponse = {
   player_secret: string;
   session_code: string;
   state_version: number;
+  host_secret?: string;
+  status?: GetRankedStatus;
 };
 
 export type GetRankedResumeHostResponse = {
@@ -230,6 +268,7 @@ export type GetRankedResumeHostResponse = {
   host_secret: string;
   player_secret: string | null;
   status: GetRankedStatus;
+  tv_hosted?: boolean;
 };
 
 export type GetRankedMySessionResult = {
@@ -253,6 +292,8 @@ export type GetRankedMySessionRow = {
   player_names: string[];
   result: GetRankedMySessionResult | null;
   player_secret: string | null;
+  tv_hosted?: boolean;
+  tv_connected?: boolean;
 };
 
 export type GetRankedMySessionsResponse = {

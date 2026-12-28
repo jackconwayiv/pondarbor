@@ -10,6 +10,22 @@ export function sanitizeDisplayNameInput(raw: string): string {
   return raw.replace(/[^A-Za-z0-9 ]/g, "").slice(0, 12);
 }
 
+/** A profile name that can become a seat without editing. */
+export function usableSeatName(raw: string): string | null {
+  const trimmed = raw.trim();
+  return /^[A-Za-z0-9 ]{1,12}$/.test(trimmed) ? trimmed : null;
+}
+
+export function formatElapsed(startedAt: string | null | undefined, nowMs = Date.now()): string {
+  if (!startedAt) return "";
+  const start = Date.parse(startedAt);
+  if (Number.isNaN(start)) return "";
+  const secs = Math.max(0, Math.floor((nowMs - start) / 1000));
+  const minutes = Math.floor(secs / 60);
+  const seconds = secs % 60;
+  return `${minutes}:${String(seconds).padStart(2, "0")}`;
+}
+
 export function sanitizeRoomCodeInput(raw: string): string {
   return raw.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 4);
 }

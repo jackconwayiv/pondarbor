@@ -97,6 +97,8 @@ const OnesEnoughAdminPage = lazy(() => import("./onesenough/OnesEnoughAdminPage"
 const GetRankedEntryPage = lazy(() => import("./getranked/GetRankedEntryPage"));
 const GetRankedLobbyPage = lazy(() => import("./getranked/GetRankedLobbyPage"));
 const GetRankedPlayPage = lazy(() => import("./getranked/GetRankedPlayPage"));
+const GetRankedTvPage = lazy(() => import("./getranked/GetRankedTvPage"));
+const GetRankedJoinPage = lazy(() => import("./getranked/GetRankedJoinPage"));
 const GetRankedAdminPage = lazy(() => import("./getranked/GetRankedAdminPage"));
 const QueriesEntryPage = lazy(() => import("./queries/QueriesEntryPage"));
 const QueriesLobbyPage = lazy(() => import("./queries/QueriesLobbyPage"));
@@ -731,6 +733,8 @@ export const router = createAppRouter([
           { path: "admin", element: lazyRouteElement(<GetRankedAdminPage />) },
           { path: "lobby/:code", element: lazyRouteElement(<GetRankedLobbyPage />) },
           { path: "play/:code", element: lazyRouteElement(<GetRankedPlayPage />) },
+          { path: "tv/:code", element: lazyRouteElement(<GetRankedTvPage />) },
+          { path: "join/:code", element: lazyRouteElement(<GetRankedJoinPage />) },
         ],
       },
       {

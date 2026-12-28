@@ -41,6 +41,10 @@ class GetRankedSession(models.Model):
         related_name="getranked_sessions_owned",
     )
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.LOBBY)
+    # TV create opens a spectator display and does not seat the owner.
+    tv_hosted = models.BooleanField(default=False)
+    # Open spectator WebSockets. Not a player seat.
+    tv_connection_count = models.PositiveIntegerField(default=0)
     # Host pick in the lobby; forced to head_to_head when the game starts with 2 seats.
     mode = models.CharField(max_length=20, choices=GameMode.choices, default=GameMode.COLLABORATIVE)
     rounds_per_player = models.PositiveSmallIntegerField(default=constants.DEFAULT_ROUNDS_PER_PLAYER)

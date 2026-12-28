@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from datetime import datetime
 
 from django.db.models import F
 
@@ -294,3 +295,163 @@ def lifetime_stats_for_user(user_id: int) -> dict:
     full = full_lifetime_stats_for_user(user_id)
     full["total_wins"] = full["competitive_wins"] + full["h2h_wins"]
     return full
+
+
+# ---------------------------------------------------------------------------
+# End-game awards
+# ---------------------------------------------------------------------------
+
+
+def _parse_iso(value) -> datetime | None:
+    if not value:
+        return None
+    try:
+        return datetime.fromisoformat(str(value))
+    except ValueError:
+        return None
+
+
+def _elapsed_seconds(start, end) -> float | None:
+    began = _parse_iso(start)
+    finished = _parse_iso(end)
+    if began is None or finished is None:
+        return None
+    return max(0.0, (finished - began).total_seconds())
+
+
+def _player_name(players: list[GetRankedPlayer], player_id) -> str:
+    if player_id is None:
+        return ""
+    match = next((p for p in players if p.id == int(player_id)), None)
+    return match.display_name if match else ""
+
+
+def _shared_winners(rows: list[dict], key: str, *, reverse: bool) -> list[dict]:
+    if not rows:
+        return []
+    best = (max if reverse else min)(row[key] for row in rows)
+    return [row for row in rows if row[key] == best]
+
+
+def compute_awards(players: list[GetRankedPlayer], round_results: list[dict], mode: str) -> dict:
+    """Group awards from scored rounds. Missing timestamps drop out of speed awards."""
+    if mode == constants.MODE_COLLABORATIVE:
+        return _collaborative_awards(players, round_results)
+    return _competitive_awards(players, round_results)
+
+
+def _competitive_awards(players: list[GetRankedPlayer], round_results: list[dict]) -> dict:
+    pace: dict[int, dict] = {
+        p.id: {"player_id": p.id, "display_name": p.display_name, "points": 0, "seconds": 0.0}
+        for p in players
+    }
+    nailed: dict[int, dict] = {
+        p.id: {"player_id": p.id, "display_name": p.display_name, "count": 0} for p in players
+    }
+    furthest = None
+    for rr in round_results:
+        timing = rr.get("timing") or {}
+        opened = timing.get("guessing_opened_at")
+        locks = timing.get("lock_in_at") or {}
+        distance = 0
+        for guess in rr.get("guesses") or []:
+            pid = int(guess["player_id"])
+            row = pace.get(pid)
+            if row is None:
+                continue
+            points = int(guess.get("delta") or 0)
+            seconds = _elapsed_seconds(opened, locks.get(str(pid)))
+            if seconds is not None:
+                row["points"] += points
+                row["seconds"] += seconds
+                row["timed"] = int(row.get("timed") or 0) + 1
+            if guess.get("nailed_it"):
+                nailed[pid]["count"] += 1
+            distance += int(guess.get("distance") or 0)
+        if rr.get("guesses"):
+            candidate = {
+                "round": int(rr.get("round") or 0),
+                "subject_player_id": rr.get("subject_player_id"),
+                "subject_name": _player_name(players, rr.get("subject_player_id")),
+                "distance": distance,
+            }
+            if furthest is None or distance > furthest["distance"]:
+                furthest = candidate
+            elif distance == furthest["distance"]:
+                furthest.setdefault("ties", []).append(candidate)
+
+    pace_rows = []
+    for row in pace.values():
+        if row["points"] <= 0 or int(row.get("timed") or 0) == 0:
+            continue
+        pace_rows.append(
+            {
+                "player_id": row["player_id"],
+                "display_name": row["display_name"],
+                "points_per_second": round(row["points"] / max(row["seconds"], 0.001), 3),
+            }
+        )
+    nailed_rows = [row for row in nailed.values() if row["count"] > 0]
+    furthest_rows = []
+    if furthest is not None:
+        furthest_rows = [
+            {
+                "round": furthest["round"],
+                "subject_player_id": furthest["subject_player_id"],
+                "subject_name": furthest["subject_name"],
+                "distance": furthest["distance"],
+            },
+            *(furthest.get("ties") or []),
+        ]
+    return {
+        "mode": "competitive",
+        "best_pace": _shared_winners(pace_rows, "points_per_second", reverse=True),
+        "most_nailed_it": _shared_winners(nailed_rows, "count", reverse=True),
+        "furthest_off": furthest_rows,
+    }
+
+
+def _collaborative_awards(players: list[GetRankedPlayer], round_results: list[dict]) -> dict:
+    nailed_rounds = [int(rr["round"]) for rr in round_results if rr.get("nailed_it")]
+    scored = [
+        {"round": int(rr.get("round") or 0), "points": int(rr.get("earned") or 0)}
+        for rr in round_results
+    ]
+    furthest = _shared_winners(scored, "points", reverse=False) if scored else []
+    subject_rows = []
+    ranker_rows = []
+    for rr in round_results:
+        timing = rr.get("timing") or {}
+        subject_id = rr.get("subject_player_id")
+        subject_seconds = _elapsed_seconds(
+            timing.get("round_started_at"), (timing.get("lock_in_at") or {}).get(str(subject_id))
+        )
+        if subject_seconds is not None:
+            subject_rows.append(
+                {
+                    "round": int(rr.get("round") or 0),
+                    "player_id": subject_id,
+                    "display_name": _player_name(players, subject_id),
+                    "seconds": round(subject_seconds, 1),
+                }
+            )
+        ranker_id = rr.get("ranker_player_id")
+        ranker_seconds = _elapsed_seconds(
+            timing.get("guessing_opened_at"), timing.get("ranker_confirmed_at")
+        )
+        if ranker_seconds is not None:
+            ranker_rows.append(
+                {
+                    "round": int(rr.get("round") or 0),
+                    "player_id": ranker_id,
+                    "display_name": _player_name(players, ranker_id),
+                    "seconds": round(ranker_seconds, 1),
+                }
+            )
+    return {
+        "mode": "collaborative",
+        "nailed_it_rounds": nailed_rounds,
+        "furthest_off": furthest,
+        "fastest_subject": _shared_winners(subject_rows, "seconds", reverse=False),
+        "fastest_ranker": _shared_winners(ranker_rows, "seconds", reverse=False),
+    }

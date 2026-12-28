@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, type MutableRefObject } from "react";
 
-import { fetchGetRankedHand } from "./api";
+import { fetchGetRankedHand, fetchGetRankedSession } from "./api";
 import { getrankedSessionWsUrl } from "./getrankedWs";
 import { connectGetRankedWebSocket } from "./getrankedWsClient";
 import type { GetRankedSessionState } from "./types";
@@ -12,6 +12,8 @@ function useSinceParam(): boolean {
 export type UseGetRankedSessionSyncOptions = {
   roomCode: string;
   playerToken: string | null;
+  accessToken?: string | null;
+  mode?: "hand" | "tv";
   enabled?: boolean;
   onState: (state: GetRankedSessionState) => void;
   onError?: (error: unknown) => void;
@@ -25,6 +27,8 @@ export function useGetRankedSessionSync(options: UseGetRankedSessionSyncOptions)
   const {
     roomCode,
     playerToken,
+    accessToken = null,
+    mode = "hand",
     enabled = true,
     onState,
     onError,
@@ -43,13 +47,13 @@ export function useGetRankedSessionSync(options: UseGetRankedSessionSyncOptions)
   onConnectionChangeRef.current = onConnectionChange;
 
   const doRefetch = useCallback(async () => {
-    if (!playerToken) return;
+    if (mode === "hand" && !playerToken) return;
     try {
-      const next = await fetchGetRankedHand(
-        roomCode,
-        playerToken,
-        useSince ? lastVersionRef.current : undefined,
-      );
+      const since = useSince ? lastVersionRef.current : undefined;
+      const next =
+        mode === "tv"
+          ? await fetchGetRankedSession(roomCode, since)
+          : await fetchGetRankedHand(roomCode, playerToken as string, since, accessToken);
       if (!next) return;
       const skipAt = skipRefetchAtVersionRef?.current ?? 0;
       if (next.state_version <= lastVersionRef.current) return;
@@ -59,19 +63,20 @@ export function useGetRankedSessionSync(options: UseGetRankedSessionSyncOptions)
     } catch (e) {
       onErrorRef.current?.(e);
     }
-  }, [playerToken, roomCode, skipRefetchAtVersionRef, useSince]);
+  }, [accessToken, mode, playerToken, roomCode, skipRefetchAtVersionRef, useSince]);
 
   useEffect(() => {
     lastVersionRef.current = 0;
-  }, [roomCode, playerToken]);
+  }, [roomCode, playerToken, mode]);
 
   useEffect(() => {
-    if (!enabled || roomCode.length !== 4 || !playerToken) return;
+    if (!enabled || roomCode.length !== 4) return;
+    if (mode === "hand" && !playerToken) return;
 
     void doRefetch();
 
     const disconnect = connectGetRankedWebSocket({
-      getUrl: async () => getrankedSessionWsUrl(roomCode, playerToken),
+      getUrl: async () => getrankedSessionWsUrl(roomCode, mode === "tv" ? null : playerToken),
       onOpen: () => onConnectionChangeRef.current?.(true),
       onClose: () => onConnectionChangeRef.current?.(false),
       onMessage: (msg) => {
@@ -95,7 +100,7 @@ export function useGetRankedSessionSync(options: UseGetRankedSessionSyncOptions)
       disconnect();
       onConnectionChangeRef.current?.(false);
     };
-  }, [doRefetch, enabled, playerToken, roomCode, skipRefetchAtVersionRef]);
+  }, [doRefetch, enabled, mode, playerToken, roomCode, skipRefetchAtVersionRef]);
 
   return { refetch: doRefetch };
 }

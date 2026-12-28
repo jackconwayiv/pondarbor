@@ -15,11 +15,13 @@ import { fullBleedStackProps, useIsMobile } from "../responsive";
 import {
   GetRankedRoomNotFoundError,
   createGetRankedSession,
+  fetchGetRankedHand,
   fetchGetRankedSession,
   fetchMyGetRankedSessions,
   joinGetRankedSession,
   listStoredGetRankedPlayerCodes,
   loadPlayerToken,
+  rejoinGetRankedSession,
   resumeGetRankedHost,
   saveHostToken,
   savePlayerToken,
@@ -50,6 +52,8 @@ type ResumeTarget = {
   is_owner: boolean;
   player_secret: string | null;
   label: string;
+  tv_hosted?: boolean;
+  tv_connected?: boolean;
 };
 
 function statusLabel(status: GetRankedStatus, round: number, roundCount: number): string {
@@ -142,33 +146,63 @@ export default function GetRankedEntryPage() {
   }, [canHost, getApiAccessToken, isAuthenticated]);
 
   useEffect(() => {
+    if (isMobile || !isAuthenticated || !canHost) return;
+    const id = window.setInterval(() => {
+      void (async () => {
+        try {
+          const token = await getApiAccessToken();
+          const data = await fetchMyGetRankedSessions(token);
+          setMine(data);
+        } catch {
+          /* keep the last successful list */
+        }
+      })();
+    }, 4000);
+    return () => window.clearInterval(id);
+  }, [canHost, getApiAccessToken, isAuthenticated, isMobile]);
+
+  useEffect(() => {
     const codes = listStoredGetRankedPlayerCodes();
     if (codes.length === 0) return;
     let cancelled = false;
-    void (async () => {
-      const found: ResumeTarget[] = [];
-      for (const code of codes) {
-        try {
-          const s = await fetchGetRankedSession(code);
-          if (s && s.status !== "ended") {
-            found.push({
-              short_code: s.short_code,
-              status: s.status,
-              is_owner: false,
-              player_secret: loadPlayerToken(code),
-              label: statusLabel(s.status, s.current_round, s.round_count),
-            });
+    const load = () => {
+      void (async () => {
+        const found: ResumeTarget[] = [];
+        for (const code of codes) {
+          const secret = loadPlayerToken(code);
+          if (!secret) continue;
+          try {
+            const s = await fetchGetRankedHand(code, secret);
+            if (s && s.status !== "ended") {
+              found.push({
+                short_code: s.short_code,
+                status: s.status,
+                is_owner: false,
+                player_secret: secret,
+                label: statusLabel(s.status, s.current_round, s.round_count),
+                tv_hosted: s.tv_hosted,
+                tv_connected: s.tv_connected,
+              });
+            }
+          } catch {
+            /* stale */
           }
-        } catch {
-          /* stale */
         }
-      }
-      if (!cancelled) setGuestTargets(found);
-    })();
+        if (!cancelled) setGuestTargets(found);
+      })();
+    };
+    load();
+    if (isMobile) {
+      return () => {
+        cancelled = true;
+      };
+    }
+    const id = window.setInterval(load, 4000);
     return () => {
       cancelled = true;
+      window.clearInterval(id);
     };
-  }, []);
+  }, [isMobile]);
 
   const resumeTargets = useMemo(() => {
     const out: ResumeTarget[] = [];
@@ -181,10 +215,12 @@ export default function GetRankedEntryPage() {
         is_owner: row.is_owner,
         player_secret: row.player_secret,
         label: statusLabel(row.status, row.current_round, row.round_count),
+        tv_hosted: row.tv_hosted,
+        tv_connected: row.tv_connected,
       });
     }
     for (const t of guestTargets) if (!seen.has(t.short_code)) out.push(t);
-    return out.slice(0, 3);
+    return out;
   }, [guestTargets, mine]);
 
   useEffect(() => {
@@ -223,7 +259,7 @@ export default function GetRankedEntryPage() {
   const alreadySeated = joinCode.length === 4 && !!loadPlayerToken(joinCode);
 
   async function continueRoom(
-    target: Pick<ResumeTarget, "short_code" | "status" | "is_owner" | "player_secret">,
+    target: Pick<ResumeTarget, "short_code" | "status" | "is_owner" | "player_secret" | "tv_hosted">,
   ) {
     setBusy(true);
     setError(null);
@@ -239,6 +275,14 @@ export default function GetRankedEntryPage() {
         savePlayerToken(target.short_code, target.player_secret);
       }
       if (!loadPlayerToken(target.short_code)) {
+        if (target.is_owner && target.tv_hosted) {
+          navigate(`/getranked/tv/${target.short_code}`);
+          return;
+        }
+        if (target.is_owner) {
+          navigate(`/getranked/join/${target.short_code}`);
+          return;
+        }
         throw new Error("No seat found for this room on this device.");
       }
       navigate(roomPath(target.short_code, status));
@@ -258,8 +302,24 @@ export default function GetRankedEntryPage() {
     setError(null);
     try {
       const token = isAuthenticated ? await getApiAccessToken() : null;
+      if (token) {
+        const rejoined = await rejoinGetRankedSession(joinCode, token);
+        if (rejoined) {
+          savePlayerToken(rejoined.session_code, rejoined.player_secret);
+          if (rejoined.host_secret) saveHostToken(rejoined.session_code, rejoined.host_secret);
+          navigate(roomPath(rejoined.session_code, rejoined.status ?? joinPreview?.status ?? "lobby"));
+          return;
+        }
+      }
+      if (joinStarted) {
+        setError(
+          "That game has already started. New players can't join. If you were already playing, sign in with the same account or tap Resume above.",
+        );
+        return;
+      }
       const res = await joinGetRankedSession(joinCode, trimmedName, token);
       savePlayerToken(res.session_code, res.player_secret);
+      if (res.host_secret) saveHostToken(res.session_code, res.host_secret);
       navigate(`/getranked/lobby/${res.session_code}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Unable to join.");
@@ -275,10 +335,25 @@ export default function GetRankedEntryPage() {
       const token = await getApiAccessToken();
       const res = await createGetRankedSession(token, trimmedName ? { display_name: trimmedName } : {});
       saveHostToken(res.short_code, res.host_secret);
-      savePlayerToken(res.short_code, res.player_secret);
+      if (res.player_secret) savePlayerToken(res.short_code, res.player_secret);
       navigate(`/getranked/lobby/${res.short_code}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Unable to create a game.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleCreateTv() {
+    setBusy(true);
+    setError(null);
+    try {
+      const token = await getApiAccessToken();
+      const res = await createGetRankedSession(token, { tv_hosted: true });
+      saveHostToken(res.short_code, res.host_secret);
+      navigate(`/getranked/tv/${res.short_code}`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to create a TV room.");
     } finally {
       setBusy(false);
     }
@@ -335,6 +410,17 @@ export default function GetRankedEntryPage() {
             {statusLabel(row.status, row.current_round, row.round_count)}
           </Text>
         )}
+        {!isMobile && !ended && !row.tv_connected ? (
+          <PondButton
+            size="sm"
+            variant="outline"
+            className="getranked-button-outline"
+            disabled={busy}
+            onClick={() => navigate(`/getranked/tv/${row.short_code}`)}
+          >
+            Open TV scoreboard
+          </PondButton>
+        ) : null}
         {row.player_secret || row.is_owner ? (
           <PondButton
             size="sm"
@@ -404,12 +490,30 @@ export default function GetRankedEntryPage() {
                   borderWidth="1px"
                   borderColor="lilypad.solid"
                 >
-                  <Text fontSize={APP_TEXT_SIZES.body}>
-                    Resume <b className="getranked-mono">{t.short_code}</b> · {t.label}
-                  </Text>
-                  <PondButton size="sm" disabled={busy} onClick={() => void continueRoom(t)}>
-                    Resume
-                  </PondButton>
+                  <Stack gap="0">
+                    <Text fontSize={APP_TEXT_SIZES.body}>
+                      Resume game <b className="getranked-mono">{t.short_code}</b>
+                    </Text>
+                    <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
+                      {t.label}. Tap Resume to return to your seat.
+                    </Text>
+                  </Stack>
+                  <HStack gap="2">
+                    {!isMobile && t.status !== "ended" && !t.tv_connected ? (
+                      <PondButton
+                        size="sm"
+                        variant="outline"
+                        className="getranked-button-outline"
+                        disabled={busy}
+                        onClick={() => navigate(`/getranked/tv/${t.short_code}`)}
+                      >
+                        Open TV scoreboard
+                      </PondButton>
+                    ) : null}
+                    <PondButton size="sm" disabled={busy} onClick={() => void continueRoom(t)}>
+                      Resume
+                    </PondButton>
+                  </HStack>
                 </HStack>
               ))}
             </Stack>
@@ -452,12 +556,12 @@ export default function GetRankedEntryPage() {
                     onChange={(e) => setJoinCode(sanitizeRoomCodeInput(e.target.value))}
                   />
                 </Stack>
-                {alreadySeated ? null : nameField}
+                {alreadySeated || (isAuthenticated && joinStarted) ? null : nameField}
                 {joinNotFound ? (
                   <GetRankedError message="Room code not found. Double-check it with the host." />
                 ) : null}
                 {joinStarted && !alreadySeated ? (
-                  <GetRankedError message="That game has already started. New players can't join." />
+                  <GetRankedError message="That game has already started. New players can't join. If you were already playing, sign in with the same account or tap Resume above." />
                 ) : null}
                 {joinFull && !alreadySeated && !joinStarted ? (
                   <GetRankedError message="That room is full." />
@@ -478,11 +582,14 @@ export default function GetRankedEntryPage() {
                   disabled={
                     joinCode.length !== 4 ||
                     joinNotFound ||
-                    (!alreadySeated && (!trimmedName || nameTaken || joinStarted || joinFull))
+                    (!alreadySeated &&
+                      !isAuthenticated &&
+                      (!trimmedName || nameTaken || joinStarted || joinFull)) ||
+                    (!alreadySeated && isAuthenticated && !joinStarted && (!trimmedName || nameTaken || joinFull))
                   }
                   onClick={() => void handleJoin()}
                 >
-                  {alreadySeated ? "Back to my seat" : "Join game"}
+                  {alreadySeated || (isAuthenticated && joinStarted) ? "Back to my seat" : "Join game"}
                 </PondButton>
               </Stack>
             </Tabs.Content>
@@ -491,15 +598,25 @@ export default function GetRankedEntryPage() {
               {canHost ? (
                 <Stack gap="3">
                   <Text fontSize={APP_TEXT_SIZES.body}>
-                    Create a room and share the code. You play too — there&apos;s no TV. Pick
-                    Collaborative or Competitive and how many times each player is the Subject in
-                    the lobby. Two players always play Head-to-Head.
+                    Create a room and share the code. You play on this phone. A TV scoreboard is
+                    optional. Pick Collaborative or Competitive and how many times each player is
+                    the Subject in the lobby. Two players always play Head-to-Head.
                   </Text>
                   {nameField}
                   <GetRankedError message={tab === "host" ? error : null} />
-                  <PondButton alignSelf="flex-start" loading={busy} onClick={() => void handleCreate()}>
-                    Create room
-                  </PondButton>
+                  <HStack gap="2" flexWrap="wrap">
+                    <PondButton loading={busy} onClick={() => void handleCreate()}>
+                      Create room
+                    </PondButton>
+                    <PondButton
+                      variant="outline"
+                      className="getranked-button-outline"
+                      loading={busy}
+                      onClick={() => void handleCreateTv()}
+                    >
+                      Host on TV
+                    </PondButton>
+                  </HStack>
                 </Stack>
               ) : (
                 <Text fontSize={APP_TEXT_SIZES.body} color="fg.muted">

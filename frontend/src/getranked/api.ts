@@ -114,7 +114,12 @@ export function listStoredGetRankedPlayerCodes(): string[] {
 
 export async function createGetRankedSession(
   accessToken: string,
-  payload: { display_name?: string; mode?: GetRankedStandardMode; rounds_per_player?: number } = {},
+  payload: {
+    display_name?: string;
+    mode?: GetRankedStandardMode;
+    rounds_per_player?: number;
+    tv_hosted?: boolean;
+  } = {},
 ): Promise<GetRankedCreateResponse> {
   const response = await fetch(`${apiBase()}/api/v1/getranked/sessions/`, {
     method: "POST",
@@ -160,6 +165,20 @@ export async function resumeGetRankedHost(
   return expectJson(response, "Failed to resume this room");
 }
 
+export async function rejoinGetRankedSession(
+  code: string,
+  accessToken: string,
+): Promise<GetRankedJoinResponse | null> {
+  const response = await fetch(sessionUrl(code, "rejoin/"), {
+    method: "POST",
+    headers: jsonHeaders(accessToken),
+    credentials: "omit",
+  });
+  if (response.status === 404) return null;
+  if (response.status === 401 || response.status === 403) return null;
+  return expectJson(response, "Failed to rejoin this game");
+}
+
 export async function joinGetRankedSession(
   code: string,
   displayName: string,
@@ -190,11 +209,14 @@ export async function fetchGetRankedHand(
   code: string,
   playerToken: string,
   since?: number,
+  accessToken?: string | null,
 ): Promise<GetRankedSessionState | null> {
   const query = typeof since === "number" ? `?since=${since}` : "";
+  const headers: Record<string, string> = { [PLAYER_TOKEN_HEADER]: playerToken };
+  if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
   const response = await fetch(`${sessionUrl(code, "hand/")}${query}`, {
     cache: "no-store",
-    headers: { [PLAYER_TOKEN_HEADER]: playerToken },
+    headers,
   });
   if (response.status === 304) return null;
   if (response.status === 404) throw new GetRankedRoomNotFoundError();
@@ -205,9 +227,9 @@ export async function fetchGetRankedHand(
 export async function postGetRankedAction(
   code: string,
   action: GetRankedAction,
-  opts: { playerToken?: string | null; hostToken?: string | null },
+  opts: { playerToken?: string | null; hostToken?: string | null; accessToken?: string | null },
 ): Promise<GetRankedSessionState> {
-  const headers = jsonHeaders();
+  const headers = jsonHeaders(opts.accessToken);
   if (opts.playerToken) headers[PLAYER_TOKEN_HEADER] = opts.playerToken;
   if (opts.hostToken) headers[HOST_TOKEN_HEADER] = opts.hostToken;
   const response = await fetch(sessionUrl(code, "action/"), {

@@ -506,7 +506,8 @@ export default function AppLayout() {
     location.pathname.startsWith("/blinktwice/lobby/");
   const isGetRankedTableRoute =
     location.pathname.startsWith("/getranked/play/") ||
-    location.pathname.startsWith("/getranked/lobby/");
+    location.pathname.startsWith("/getranked/lobby/") ||
+    location.pathname.startsWith("/getranked/tv/");
   const isQueriesTableRoute =
     location.pathname.startsWith("/queries/play/") ||
     location.pathname.startsWith("/queries/lobby/");

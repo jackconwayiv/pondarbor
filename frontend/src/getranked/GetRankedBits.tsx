@@ -9,12 +9,20 @@ import "./getranked.css";
 export function GetRankedShell({
   children,
   maxW = "lg",
+  tv = false,
 }: {
   children: ReactNode;
   maxW?: BoxProps["maxW"];
+  tv?: boolean;
 }) {
   return (
-    <Stack flex="1" minH="full" gap="0" className="getranked-lab" {...fullBleedStackProps}>
+    <Stack
+      flex="1"
+      minH="full"
+      gap="0"
+      className={`getranked-lab${tv ? " getranked-lab--tv" : ""}`}
+      {...fullBleedStackProps}
+    >
       <Box flex="1" className="getranked-lab__canvas" bg="bg" px={0} py={{ base: "0", md: "2" }}>
         <Box
           {...APP_SHELL_TRAY_PROPS}

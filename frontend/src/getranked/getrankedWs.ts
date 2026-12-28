@@ -1,8 +1,10 @@
 /** WebSocket URL for live Get Ranked! session sync. */
 
-export function getrankedSessionWsUrl(code: string, playerToken: string): string {
-  const params = new URLSearchParams({ player_token: playerToken.trim() });
-  const pathWithQuery = `/api/v1/getranked/ws/session/${code.toUpperCase()}/?${params}`;
+export function getrankedSessionWsUrl(code: string, playerToken?: string | null): string {
+  const params = new URLSearchParams();
+  if (playerToken?.trim()) params.set("player_token", playerToken.trim());
+  const query = params.toString();
+  const pathWithQuery = `/api/v1/getranked/ws/session/${code.toUpperCase()}/${query ? `?${query}` : ""}`;
 
   const raw = (import.meta.env.VITE_API_BASE_URL ?? "").trim();
   if (!raw) {

@@ -1,5 +1,5 @@
 import { Box, Collapsible, Heading, HStack, Stack, Text } from "@chakra-ui/react";
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useNavigate, useParams } from "react-router";
 
 import PondButton from "../PondButton";
@@ -8,8 +8,6 @@ import {
   GetRankedRoomNotFoundError,
   GetRankedSeatNotFoundError,
   clearPlayerToken,
-  loadHostToken,
-  loadPlayerToken,
   postGetRankedAction,
 } from "./api";
 import {
@@ -34,6 +32,7 @@ import {
   sameOrder,
   waitingSuggestion,
 } from "./getrankedUi";
+import { GetRankedAwardsList } from "./GetRankedAwards";
 import { GetRankedProgressStatus } from "./GetRankedProgressStatus";
 import {
   PODIUM_RISE_MS,
@@ -50,6 +49,9 @@ import {
 } from "./getrankedRevealAnimation";
 import RankingList, { RankedReadout, type RankingFlag } from "./RankingList";
 import type { GetRankedAction, GetRankedSessionState } from "./types";
+import { useGetRankedAccessToken } from "./useGetRankedAccessToken";
+import { useGetRankedElapsed } from "./useGetRankedElapsed";
+import { useGetRankedSeatTokens } from "./useGetRankedSeatTokens";
 import { useGetRankedSessionSync } from "./useGetRankedSessionSync";
 
 const SHARED_RANKING_DEBOUNCE_MS = 150;
@@ -82,8 +84,8 @@ export default function GetRankedPlayPage() {
   const navigate = useNavigate();
   const { code = "" } = useParams();
   const roomCode = code.toUpperCase();
-  const playerToken = useMemo(() => loadPlayerToken(roomCode), [roomCode]);
-  const hostToken = useMemo(() => loadHostToken(roomCode), [roomCode]);
+  const { playerToken, hostToken, reclaiming } = useGetRankedSeatTokens(roomCode);
+  const accessToken = useGetRankedAccessToken();
   const [session, setSession] = useState<GetRankedSessionState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [fatal, setFatal] = useState<string | null>(null);
@@ -96,6 +98,10 @@ export default function GetRankedPlayPage() {
   const sharedSeqRef = useRef(0);
   const sharedTimerRef = useRef<number | null>(null);
   const standingsRef = useRef<HTMLDivElement>(null);
+  const elapsed = useGetRankedElapsed(
+    session?.status === "ranking" ? session.state.round_started_at : null,
+    session?.status === "ranking",
+  );
 
   useRevealVisit(roomCode, session?.status, session?.state.round);
   const revealMotion = useRevealMotion(
@@ -140,6 +146,7 @@ export default function GetRankedPlayPage() {
   useGetRankedSessionSync({
     roomCode,
     playerToken,
+    accessToken,
     skipRefetchAtVersionRef,
     onState: (next) => {
       setSession(next);
@@ -161,7 +168,7 @@ export default function GetRankedPlayPage() {
     setBusy(true);
     setError(null);
     try {
-      const next = await postGetRankedAction(roomCode, action, { playerToken, hostToken });
+      const next = await postGetRankedAction(roomCode, action, { playerToken, hostToken, accessToken });
       applySession(next);
       return next;
     } catch (e) {
@@ -184,7 +191,7 @@ export default function GetRankedPlayPage() {
           const next = await postGetRankedAction(
             roomCode,
             { type: "update_shared_ranking", ranking: ids },
-            { playerToken, hostToken },
+            { playerToken, hostToken, accessToken },
           );
           applySession(next);
         } catch (e) {
@@ -196,6 +203,16 @@ export default function GetRankedPlayPage() {
     }, SHARED_RANKING_DEBOUNCE_MS);
   }
 
+  if (reclaiming) {
+    return (
+      <GetRankedShell>
+        <GetRankedCard>
+          <Text fontSize={APP_TEXT_SIZES.body}>Looking for your seat…</Text>
+        </GetRankedCard>
+      </GetRankedShell>
+    );
+  }
+
   if (!playerToken || fatal) {
     return (
       <GetRankedShell>
@@ -203,7 +220,8 @@ export default function GetRankedPlayPage() {
           <Stack gap="2">
             <Heading size="md">Room {roomCode}</Heading>
             <Text fontSize={APP_TEXT_SIZES.body}>
-              {fatal ?? "No seat on this device. Rejoin from the Get Ranked! page."}
+              {fatal ??
+                "No seat on this device. If you were already playing, sign in with the same account, or go back to Get Ranked! and tap Resume."}
             </Text>
             <PondButton alignSelf="flex-start" onClick={() => navigate("/getranked")}>
               Back
@@ -239,6 +257,7 @@ export default function GetRankedPlayPage() {
     headerGrade = possibleBefore > 0 ? (earnedBefore * 100) / possibleBefore : null;
   }
   const scoreLine = headerGrade != null ? ` · Grade ${formatGrade(headerGrade)}` : "";
+  const timerLine = elapsed ? ` · ${elapsed}` : "";
 
   const header = (
     <GetRankedCard>
@@ -251,6 +270,7 @@ export default function GetRankedPlayPage() {
             {status === "ended" ? "" : `Round ${state.round} / ${state.round_count} · `}
             {MODE_LABELS[state.mode]}
             {scoreLine}
+            {timerLine}
           </Text>
           <Heading
             as="h2"
@@ -863,6 +883,7 @@ export default function GetRankedPlayPage() {
                 This game ended early, so it doesn&apos;t count toward lifetime stats.
               </Text>
             ) : null}
+            <GetRankedAwardsList awards={final?.awards} />
             <PondButton alignSelf="flex-start" onClick={() => navigate("/getranked")}>
               Done
             </PondButton>

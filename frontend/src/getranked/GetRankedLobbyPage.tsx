@@ -1,6 +1,8 @@
 import { Box, Heading, HStack, SimpleGrid, Stack, Text } from "@chakra-ui/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router";
+
+import { useIsMobile } from "../responsive";
 
 import PondButton from "../PondButton";
 import { APP_TEXT_SIZES } from "../theme/typography";
@@ -8,8 +10,7 @@ import {
   GetRankedRoomNotFoundError,
   GetRankedSeatNotFoundError,
   clearPlayerToken,
-  loadHostToken,
-  loadPlayerToken,
+  fetchGetRankedSession,
   postGetRankedAction,
 } from "./api";
 import {
@@ -21,6 +22,8 @@ import {
 } from "./GetRankedBits";
 import { MODE_BLURBS, MODE_LABELS, endedReasonLabel } from "./getrankedUi";
 import type { GetRankedAction, GetRankedSessionState, GetRankedStandardMode } from "./types";
+import { useGetRankedAccessToken } from "./useGetRankedAccessToken";
+import { useGetRankedSeatTokens } from "./useGetRankedSeatTokens";
 import { useGetRankedSessionSync } from "./useGetRankedSessionSync";
 
 const DEFAULT_MODE_CHOICES: GetRankedStandardMode[] = ["collaborative", "competitive"];
@@ -30,8 +33,9 @@ export default function GetRankedLobbyPage() {
   const navigate = useNavigate();
   const { code = "" } = useParams();
   const roomCode = code.toUpperCase();
-  const playerToken = useMemo(() => loadPlayerToken(roomCode), [roomCode]);
-  const hostToken = useMemo(() => loadHostToken(roomCode), [roomCode]);
+  const { playerToken, hostToken, reclaiming } = useGetRankedSeatTokens(roomCode);
+  const accessToken = useGetRankedAccessToken();
+  const isMobile = useIsMobile();
   const [session, setSession] = useState<GetRankedSessionState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [fatal, setFatal] = useState<string | null>(null);
@@ -62,6 +66,7 @@ export default function GetRankedLobbyPage() {
   useGetRankedSessionSync({
     roomCode,
     playerToken,
+    accessToken,
     skipRefetchAtVersionRef,
     onState: (next) => {
       setSession(next);
@@ -79,11 +84,33 @@ export default function GetRankedLobbyPage() {
     },
   });
 
+  useEffect(() => {
+    if (playerToken || isMobile || roomCode.length !== 4) return;
+    let cancelled = false;
+    const load = () => {
+      void fetchGetRankedSession(roomCode)
+        .then((next) => {
+          if (!cancelled && next) setSession(next);
+        })
+        .catch((e) => {
+          if (cancelled) return;
+          if (e instanceof GetRankedRoomNotFoundError) setFatal(e.message);
+          else setError(e instanceof Error ? e.message : "Could not load the room.");
+        });
+    };
+    load();
+    const id = window.setInterval(load, 4000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
+  }, [isMobile, playerToken, roomCode]);
+
   async function act(action: GetRankedAction) {
     setBusy(true);
     setError(null);
     try {
-      const next = await postGetRankedAction(roomCode, action, { playerToken, hostToken });
+      const next = await postGetRankedAction(roomCode, action, { playerToken, hostToken, accessToken });
       skipRefetchAtVersionRef.current = next.state_version;
       setSession(next);
       return next;
@@ -108,6 +135,16 @@ export default function GetRankedLobbyPage() {
     }
   }
 
+  if (reclaiming) {
+    return (
+      <GetRankedShell>
+        <GetRankedCard>
+          <Text fontSize={APP_TEXT_SIZES.body}>Looking for your seat…</Text>
+        </GetRankedCard>
+      </GetRankedShell>
+    );
+  }
+
   if (!playerToken || fatal) {
     return (
       <GetRankedShell>
@@ -116,8 +153,13 @@ export default function GetRankedLobbyPage() {
             <Heading size="md">Room {roomCode}</Heading>
             <Text fontSize={APP_TEXT_SIZES.body}>
               {fatal ??
-                "This device doesn't have a seat in this room. Join with the room code or resume from My games."}
+                "This device doesn't have a seat in this room. Join with the room code, sign in if you already have a seat, or go back to Get Ranked! and tap Resume."}
             </Text>
+            {!isMobile && !fatal && session && session.status !== "ended" && !session.tv_connected ? (
+              <PondButton alignSelf="flex-start" onClick={() => navigate(`/getranked/tv/${roomCode}`)}>
+                Open TV scoreboard
+              </PondButton>
+            ) : null}
             <PondButton alignSelf="flex-start" onClick={() => navigate("/getranked")}>
               Back to Get Ranked!
             </PondButton>
@@ -129,7 +171,7 @@ export default function GetRankedLobbyPage() {
 
   const players = session?.players ?? [];
   const youId = session?.state.you?.player_id ?? null;
-  const isHost = !!hostToken;
+  const isHost = !!hostToken || !!session?.viewer_is_owner;
   const maxPlayers = session?.max_players ?? 8;
   const minPlayers = session?.min_players ?? 2;
   const standardMin = session?.standard_min_players ?? 3;
@@ -344,6 +386,17 @@ export default function GetRankedLobbyPage() {
       </GetRankedCard>
 
       <GetRankedError message={error} />
+
+      {!isMobile && session && session.status !== "ended" && !session.tv_connected ? (
+        <PondButton
+          alignSelf="flex-start"
+          variant="outline"
+          className="getranked-button-outline"
+          onClick={() => navigate(`/getranked/tv/${roomCode}`)}
+        >
+          Open TV scoreboard
+        </PondButton>
+      ) : null}
 
       <HStack gap="2" flexWrap="wrap">
         {isHost ? (

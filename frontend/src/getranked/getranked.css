@@ -52,6 +52,10 @@
   background: transparent !important;
 }
 
+.getranked-lab--tv .getranked-readout {
+  font-size: clamp(1.75rem, 5vw, 3.25rem);
+}
+
 /* Instrument chassis: bone panel with a brushed silver edge and an observation trace. */
 .getranked-lab__tray {
   position: relative;

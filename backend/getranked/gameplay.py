@@ -14,6 +14,7 @@ from getranked.deal import draw_topics, replace_topic
 from getranked.endgame import (
     collab_grade,
     collab_possible_points,
+    compute_awards,
     compute_standings,
     mark_getranked_completion_for_session_users,
     record_game_result,
@@ -266,6 +267,10 @@ def commit_session(session: GetRankedSession, state: dict) -> None:
 # ---------------------------------------------------------------------------
 
 
+def _now_iso() -> str:
+    return timezone.now().isoformat()
+
+
 def _reset_round_fields(state: dict) -> None:
     state["cards"] = []
     state["skip_used"] = False
@@ -276,6 +281,26 @@ def _reset_round_fields(state: dict) -> None:
     state["ranker_confirmed"] = False
     state.pop("shared_confirmed", None)
     state["downvotes"] = {}
+    state["round_started_at"] = None
+    state["guessing_opened_at"] = None
+    state["lock_in_at"] = {}
+    state["ranker_confirmed_at"] = None
+
+
+def stamp_ranking_lock(session: GetRankedSession, state: dict, actor_id: int) -> None:
+    """Record this seat's latest lock-in, and open guessing when the Subject locks first."""
+    now = _now_iso()
+    state.setdefault("lock_in_at", {})[str(actor_id)] = now
+    if (
+        subject_ranks_first(session, state)
+        and actor_id == state.get("subject_player_id")
+        and not state.get("guessing_opened_at")
+    ):
+        state["guessing_opened_at"] = now
+
+
+def stamp_ranker_confirm(state: dict) -> None:
+    state["ranker_confirmed_at"] = _now_iso()
 
 
 def start_game(
@@ -298,6 +323,7 @@ def start_game(
     GetRankedPlayer.objects.filter(session_id=session.id).update(score=0)
     state: dict = {
         "host_player_id": prev.get("host_player_id"),
+        "tv_hosted": bool(prev.get("tv_hosted") or session.tv_hosted),
         "mode": session.mode,
         "round": 0,
         "round_count": session.round_count,
@@ -334,6 +360,11 @@ def begin_round(session: GetRankedSession, state: dict, players: list[GetRankedP
         state["ranker_player_id"] = choose_ranker_id(
             players, state["subject_player_id"], session.status
         )
+    started = _now_iso()
+    state["round_started_at"] = started
+    state["lock_in_at"] = {}
+    state["ranker_confirmed_at"] = None
+    state["guessing_opened_at"] = None if subject_ranks_first(session, state) else started
     return True
 
 
@@ -354,6 +385,10 @@ def apply_skip_card(session: GetRankedSession, state: dict, topic_id: int) -> bo
     state["rankings"] = {}
     state["shared_ranking"] = card_ids(state)
     state["ranker_confirmed"] = False
+    state["lock_in_at"] = {}
+    state["ranker_confirmed_at"] = None
+    if subject_ranks_first(session, state):
+        state["guessing_opened_at"] = None
     return True
 
 
@@ -420,6 +455,7 @@ def resolve_round(session: GetRankedSession, state: dict, players: list[GetRanke
                 "ranker_player_id": ranker_id_for(state, players),
             }
         )
+
         _bump_topic_accuracy(_per_card_tally([shared], subject_ranking))
     else:
         guesses: list[dict] = []
@@ -433,6 +469,12 @@ def resolve_round(session: GetRankedSession, state: dict, players: list[GetRanke
         entry["guesses"] = guesses
         _bump_topic_accuracy(_per_card_tally([g["ranking"] for g in guesses], subject_ranking))
 
+    entry["timing"] = {
+        "round_started_at": state.get("round_started_at"),
+        "guessing_opened_at": state.get("guessing_opened_at"),
+        "lock_in_at": dict(state.get("lock_in_at") or {}),
+        "ranker_confirmed_at": state.get("ranker_confirmed_at"),
+    }
     state.setdefault("round_results", []).append(entry)
     session.status = Status.REVEAL
 
@@ -470,6 +512,7 @@ def end_session(session: GetRankedSession, state: dict, *, reason: str) -> None:
         "grade": collab_grade(group, possible) if collab else None,
         "standings": [] if collab else compute_standings(players, round_results),
         "roster": roster_snapshot(players),
+        "awards": compute_awards(players, round_results, mode) if completed else None,
     }
     state["ended_reason"] = reason
     session.status = Status.ENDED
@@ -659,6 +702,10 @@ def public_state(session: GetRankedSession, players: list[GetRankedPlayer]) -> d
         "final": state.get("final"),
         "ended_reason": session.ended_reason or state.get("ended_reason") or "",
         "host_player_id": state.get("host_player_id"),
+        "tv_hosted": bool(session.tv_hosted or state.get("tv_hosted")),
+        "tv_connected": int(session.tv_connection_count or 0) > 0,
+        "round_started_at": state.get("round_started_at") if status == Status.RANKING else None,
+        "ranker_confirmed": bool(collab and status == Status.RANKING and ranker_confirmed(state)),
     }
 
 

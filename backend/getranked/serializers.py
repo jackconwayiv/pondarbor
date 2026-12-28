@@ -48,6 +48,7 @@ class CreateSessionSerializer(_DisplayNameMixin, serializers.Serializer):
     rounds_per_player = serializers.ChoiceField(
         choices=list(constants.ROUNDS_PER_PLAYER_CHOICES), required=False
     )
+    tv_hosted = serializers.BooleanField(required=False, default=False)
 
     def validate_display_name(self, value: str) -> str:
         if not (value or "").strip():
@@ -161,6 +162,9 @@ class GetRankedSessionPublicSerializer(serializers.Serializer):
             "state": public_state(instance, players),
             "created_at": instance.created_at,
             "updated_at": instance.updated_at,
+            "tv_hosted": bool(instance.tv_hosted),
+            "tv_connected": int(instance.tv_connection_count or 0) > 0,
+            "viewer_is_owner": bool(self.context.get("viewer_is_owner")),
         }
 
 

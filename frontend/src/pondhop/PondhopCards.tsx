@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useDraggable, useDroppable } from "@dnd-kit/core";
+import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 import type { PondhopCard, PondhopFrog } from "./types";
 
@@ -158,20 +159,112 @@ export function ShoreFrogButton({
   frog,
   mine,
   selected,
+  flying,
+  dragId,
   onClick,
 }: {
   frog: PondhopFrog;
   mine: boolean;
   selected?: boolean;
+  flying?: boolean;
+  dragId?: string;
   onClick?: () => void;
 }) {
+  const drag = useDraggable({
+    id: dragId ?? `shore-static-${frog.card.id}`,
+    disabled: !dragId,
+  });
+  const style: CSSProperties | undefined = drag.transform
+    ? { transform: `translate3d(${drag.transform.x}px, ${drag.transform.y}px, 0)`, zIndex: 4 }
+    : undefined;
   return (
     <button
+      ref={dragId ? drag.setNodeRef : undefined}
       type="button"
-      className={["pondhop-shore-card", selected ? "pondhop-shore-card--selected" : ""].join(" ")}
+      data-ph-card={frog.card.id}
+      className={[
+        "pondhop-shore-card",
+        selected ? "pondhop-shore-card--selected" : "",
+        flying ? "pondhop-card--flying" : "",
+        drag.isDragging ? "pondhop-card--dragging" : "",
+      ]
+        .filter(Boolean)
+        .join(" ")}
+      style={style}
       onClick={onClick}
+      {...(dragId ? drag.listeners : {})}
+      {...(dragId ? drag.attributes : {})}
     >
       <FrogCardView card={frog.card} mine={mine} />
     </button>
+  );
+}
+
+export function PondhopHandCard({
+  card,
+  selected,
+  blocked,
+  flying,
+  dragId,
+  onClick,
+}: {
+  card: PondhopCard;
+  selected?: boolean;
+  blocked?: boolean;
+  flying?: boolean;
+  dragId?: string;
+  onClick?: () => void;
+}) {
+  const drag = useDraggable({
+    id: dragId ?? `hand-static-${card.id}`,
+    disabled: !dragId,
+  });
+  const style: CSSProperties | undefined = drag.transform
+    ? { transform: `translate3d(${drag.transform.x}px, ${drag.transform.y}px, 0)`, zIndex: 4 }
+    : undefined;
+  return (
+    <button
+      ref={dragId ? drag.setNodeRef : undefined}
+      type="button"
+      data-ph-card={card.id}
+      className={[
+        "pondhop-hand-card",
+        selected ? "pondhop-hand-card--selected" : "",
+        blocked ? "pondhop-hand-card--blocked" : "",
+        flying ? "pondhop-card--flying" : "",
+        drag.isDragging ? "pondhop-card--dragging" : "",
+      ]
+        .filter(Boolean)
+        .join(" ")}
+      style={style}
+      onClick={onClick}
+      {...(dragId ? drag.listeners : {})}
+      {...(dragId ? drag.attributes : {})}
+    >
+      <FrogCardView card={card} mine />
+    </button>
+  );
+}
+
+export function PondhopDropZone({
+  id,
+  zone,
+  className,
+  children,
+}: {
+  id: string;
+  zone: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  const drop = useDroppable({ id });
+  return (
+    <div
+      ref={drop.setNodeRef}
+      data-ph-zone={zone}
+      className={[className, drop.isOver ? "pondhop-drop--over" : ""].filter(Boolean).join(" ")}
+    >
+      {children}
+    </div>
   );
 }

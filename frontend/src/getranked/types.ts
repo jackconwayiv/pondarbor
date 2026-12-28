@@ -7,8 +7,6 @@ export type GetRankedStandardMode = Exclude<GetRankedMode, "head_to_head">;
 
 export type GetRankedRole = "subject" | "guesser";
 
-export type GetRankedCollabOutcome = "win" | "tie" | "loss";
-
 export type GetRankedPlayer = {
   id: number;
   display_name: string;
@@ -25,7 +23,6 @@ export type GetRankedPlayer = {
 export type GetRankedPublicPlayerState = {
   role: GetRankedRole | null;
   submitted: boolean;
-  confirmed: boolean;
   score: number;
 };
 
@@ -65,10 +62,11 @@ export type GetRankedRoundResult = {
   nailed_it?: boolean;
   distance?: number;
   group_delta?: number;
-  game_delta?: number;
+  possible?: number;
   group_points?: number;
-  game_points?: number;
-  confirmed_player_ids?: number[];
+  possible_points?: number;
+  grade?: number | null;
+  ranker_player_id?: number | null;
   /** Competitive / head-to-head only. */
   guesses?: GetRankedGuessResult[];
 };
@@ -79,7 +77,7 @@ export type GetRankedHistoryRow = {
   mode: GetRankedMode;
   matches?: number;
   group_delta?: number;
-  game_delta?: number;
+  grade?: number | null;
   deltas?: Record<string, number>;
 };
 
@@ -118,8 +116,8 @@ export type GetRankedFinal = {
   rounds: number;
   recorded: boolean;
   group_points: number | null;
-  game_points: number | null;
-  outcome: GetRankedCollabOutcome | "";
+  possible_points?: number | null;
+  grade?: number | null;
   standings: GetRankedStanding[];
   roster: GetRankedRosterEntry[];
 };
@@ -131,12 +129,12 @@ export type GetRankedYouState = {
   my_ranking: number[] | null;
   has_submitted: boolean;
   shared_ranking: number[] | null;
-  confirmed: boolean;
+  is_ranker: boolean;
   waiting_for_subject?: boolean;
   can_submit_ranking: boolean;
   can_edit_shared_ranking: boolean;
   can_confirm: boolean;
-  can_unconfirm: boolean;
+  can_assume_ranker: boolean;
   can_skip_card: boolean;
   my_downvoted_topic_ids: number[];
   can_downvote: boolean;
@@ -146,8 +144,8 @@ export type GetRankedYouState = {
 
 export type GetRankedLifetimeCounters = {
   games_completed: number;
-  collaborative_wins: number;
-  collaborative_ties: number;
+  best_collaborative_grade: number | null;
+  average_collaborative_grade: number | null;
   competitive_wins: number;
   h2h_wins: number;
   points_scored: number;
@@ -167,6 +165,8 @@ export type GetRankedGameState = {
   projected_round_count: number | null;
   cards_per_round: number;
   subject_player_id: number | null;
+  ranker_player_id: number | null;
+  ranker_away: boolean;
   incoming_subject_player_id: number | null;
   next_actor_player_id: number | null;
   is_final_round: boolean;
@@ -175,9 +175,9 @@ export type GetRankedGameState = {
   skipped_topic: GetRankedCard | null;
   guesser_ids: number[];
   submitted_player_ids: number[];
-  confirmed_player_ids: number[];
   group_points: number | null;
-  game_points: number | null;
+  possible_points: number | null;
+  grade: number | null;
   active_player_ids: number[];
   waiting_for_players: boolean;
   waiting_for_subject?: boolean;
@@ -235,8 +235,8 @@ export type GetRankedResumeHostResponse = {
 export type GetRankedMySessionResult = {
   mode: GetRankedMode;
   group_points: number;
-  game_points: number;
-  outcome: GetRankedCollabOutcome | "";
+  possible_points: number;
+  grade: number | null;
   rounds: number;
   winner_names: string[];
 };
@@ -298,9 +298,10 @@ export type GetRankedAction =
   | { type: "submit_ranking"; ranking: number[] }
   | { type: "update_shared_ranking"; ranking: number[] }
   | { type: "confirm_shared_ranking" }
-  | { type: "unconfirm_shared_ranking" }
+  | { type: "assume_ranker" }
   | { type: "skip_card"; topic_id: number }
   | { type: "downvote_card"; topic_id: number }
   | { type: "next_round" }
   | { type: "set_player_paused"; target_player_id: number; paused: boolean }
+  | { type: "remove_player"; target_player_id: number }
   | { type: "leave_game" };

@@ -24,7 +24,7 @@ export function GetRankedShell({
           borderWidth={{ base: "0", md: "1px" }}
           boxShadow={{ base: "none", md: "sm" }}
         >
-          <Stack gap="2" p="2">
+          <Stack gap="1.5" p="2">
             {children}
           </Stack>
         </Box>
@@ -41,7 +41,8 @@ export function GetRankedCard({ children, ...props }: BoxProps) {
       borderWidth="1px"
       borderColor="border"
       borderRadius="xl"
-      p="3"
+      px="3"
+      py="2"
       {...props}
     >
       {children}
@@ -146,33 +147,22 @@ export function GetRankedRoomCode({ code }: { code: string }) {
   );
 }
 
-/** Slot colors from best (green) to worst (red), muted to sage, olive, ochre, copper, and brick. */
-export const RANK_SLOT_STYLES = [
-  { bg: "#d5dfcb", border: "#6f8068", badge: "#536348" },
-  { bg: "#e0e3c2", border: "#8a9448", badge: "#65702d" },
-  { bg: "#eadfbd", border: "#b08d45", badge: "#86672b" },
-  { bg: "#e8d0bc", border: "#b47750", badge: "#8b5535" },
-  { bg: "#e4c8c0", border: "#a4655b", badge: "#7e443d" },
-] as const;
+/** Ranking scale from best to worst: sage, olive, ochre, copper, and brick. */
+export const RANK_SCALE_COLORS = ["#6f8068", "#8a9448", "#b08d45", "#b47750", "#a4655b"] as const;
 
-export function rankSlotStyle(index: number, count = 5) {
-  if (count <= 1) return RANK_SLOT_STYLES[0];
-  const slot = Math.round((index / (count - 1)) * (RANK_SLOT_STYLES.length - 1));
-  return RANK_SLOT_STYLES[Math.min(RANK_SLOT_STYLES.length - 1, Math.max(0, slot))];
-}
+export const RANK_SCALE_GRADIENT = `linear-gradient(180deg, ${RANK_SCALE_COLORS.map(
+  (color, i) => `${color} ${((i + 0.5) / RANK_SCALE_COLORS.length) * 100}%`,
+).join(", ")})`;
 
 /** Numbered slot badge: 1 is best, the last slot is worst. */
 export function GetRankedRankBadge({
   rank,
-  count = 5,
   neutral = false,
 }: {
   rank: number;
-  count?: number;
-  /** Reveal readouts use one neutral badge instead of the sorting gradient. */
+  /** Reveal readouts use a neutral grey badge. */
   neutral?: boolean;
 }) {
-  const slot = rankSlotStyle(rank - 1, count);
   return (
     <Box
       as="span"
@@ -187,7 +177,7 @@ export function GetRankedRankBadge({
       borderRadius="full"
       fontWeight="bold"
       fontSize={APP_TEXT_SIZES.helper}
-      bg={neutral ? "#7d827b" : slot.badge}
+      bg={neutral ? "#7d827b" : "#3d4258"}
       color="white"
     >
       {rank}

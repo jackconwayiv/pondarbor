@@ -22,11 +22,13 @@ import {
 } from "./GetRankedBits";
 import { GetRankedLifetimeStatsGrid } from "./GetRankedLifetimeStatsPanel";
 import {
+  FLAG_HINT,
+  MAX_ROUND_POINTS,
   MODE_LABELS,
   RULES_HELP,
-  collabOutcomeLabel,
   decidedByLabel,
   endedReasonLabel,
+  formatGrade,
   orderCards,
   playerName,
   sameOrder,
@@ -46,12 +48,8 @@ import {
   useRevealMotion,
   useRevealVisit,
 } from "./getrankedRevealAnimation";
-import RankingList, { RankedReadout } from "./RankingList";
-import type {
-  GetRankedAction,
-  GetRankedCard as GetRankedCardType,
-  GetRankedSessionState,
-} from "./types";
+import RankingList, { RankedReadout, type RankingFlag } from "./RankingList";
+import type { GetRankedAction, GetRankedSessionState } from "./types";
 import { useGetRankedSessionSync } from "./useGetRankedSessionSync";
 
 const SHARED_RANKING_DEBOUNCE_MS = 150;
@@ -91,6 +89,7 @@ export default function GetRankedPlayPage() {
   const [fatal, setFatal] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [playersOpen, setPlayersOpen] = useState(false);
   const [privateDraft, setPrivateDraft] = useState<Draft | null>(null);
   const [sharedDraft, setSharedDraft] = useState<Draft | null>(null);
   const skipRefetchAtVersionRef = useRef(0);
@@ -232,10 +231,14 @@ export default function GetRankedPlayPage() {
   const subjectName = playerName(players, state.subject_player_id);
   const cardsKey = cardsKeyFor(session);
   const dealIds = state.cards.map((c) => c.topic_id);
-  const scoreLine =
-    collab && state.group_points != null
-      ? ` · Group ${state.group_points} – Game ${state.game_points ?? 0}`
-      : "";
+  const rankerName = playerName(players, state.ranker_player_id);
+  let headerGrade = collab ? state.grade : null;
+  if (collab && revealRound && revealMotion.animate && !revealMotion.counting) {
+    const possibleBefore = (revealRound.possible_points ?? 0) - (revealRound.possible ?? MAX_ROUND_POINTS);
+    const earnedBefore = (revealRound.group_points ?? 0) - (revealRound.group_delta ?? 0);
+    headerGrade = possibleBefore > 0 ? (earnedBefore * 100) / possibleBefore : null;
+  }
+  const scoreLine = headerGrade != null ? ` · Grade ${formatGrade(headerGrade)}` : "";
 
   const header = (
     <GetRankedCard>
@@ -300,123 +303,139 @@ export default function GetRankedPlayPage() {
   let body: ReactNode = null;
 
   if (status === "ranking" && you) {
-    const downvoted = new Set(you.my_downvoted_topic_ids);
-    const downvoteAction = (card: GetRankedCardType) => {
-      if (!you.can_downvote) return null;
-      const done = downvoted.has(card.topic_id);
-      return (
-        <PondButton
-          size="xs"
-          variant="ghost"
-          className="getranked-button-ghost"
-          colorPalette="gray"
-          aria-label={done ? `Flagged ${card.text}` : `Flag ${card.text}`}
-          title={done ? "Flagged for review. The card stays in this round." : "Flag this topic for review. It stays in this round."}
-          disabled={busy || done || you.paused}
-          opacity={done ? 0.5 : 1}
-          onClick={() => void act({ type: "downvote_card", topic_id: card.topic_id })}
-        >
-          ⚠️
-        </PondButton>
-      );
-    };
+    const flag: RankingFlag | undefined = you.can_downvote
+      ? {
+          flagged: new Set(you.my_downvoted_topic_ids),
+          disabled: busy || you.paused,
+          onFlag: (topicId) => void act({ type: "downvote_card", topic_id: topicId }),
+        }
+      : undefined;
+    const flagHint = flag ? (
+      <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
+        {FLAG_HINT}
+      </Text>
+    ) : null;
 
     const progress = (
       <Stack gap="1">
         {players.map((p) => {
           const ps = state.players[String(p.id)];
           const subject = ps?.role === "subject";
-          const done = subject || !collab ? ps?.submitted : ps?.confirmed;
+          const ranker = collab && p.id === state.ranker_player_id;
+          const done = subject || !collab ? !!ps?.submitted : false;
           const active = state.active_player_ids.includes(p.id);
+          const label = done
+            ? "Ranked ✓"
+            : subject || !collab
+              ? "Ranking…"
+              : state.waiting_for_subject
+                ? "Waiting…"
+                : ranker
+                  ? "Ranking…"
+                  : "Discussing…";
           return (
             <HStack key={p.id} className="getranked-observation" gap="2" opacity={active ? 1 : 0.5}>
               <GetRankedAvatar player={p} size="1.5rem" />
               <Text flex="1" fontSize={APP_TEXT_SIZES.helper} truncate>
                 {p.display_name}
                 {p.id === you.player_id ? " (you)" : ""}
-                {subject ? " · Subject" : ""}
+                {subject ? " · Subject" : ranker ? " · Ranker" : ""}
                 {active ? "" : " · paused"}
               </Text>
-              <GetRankedProgressStatus
-                done={!!done}
-                label={
-                  done
-                    ? subject || !collab
-                      ? "Ranked ✓"
-                      : "Confirmed ✓"
-                    : subject || !collab
-                      ? "Ranking…"
-                      : "Deciding…"
-                }
-              />
+              <GetRankedProgressStatus done={done} label={label} />
             </HStack>
           );
         })}
       </Stack>
     );
 
+    const assumeRanker = you.can_assume_ranker ? (
+      <Stack gap="2">
+        <GetRankedBanner tone="warning">
+          {rankerName} is away. Wait for them to return, or take over as the Ranker.
+        </GetRankedBanner>
+        <PondButton
+          alignSelf="flex-start"
+          disabled={busy}
+          onClick={() => void act({ type: "assume_ranker" })}
+        >
+          Assume Ranker
+        </PondButton>
+      </Stack>
+    ) : null;
+
     if (you.waiting_for_subject) {
       body = (
         <GetRankedCard>
-          <Stack gap="3">
-            <Box className="getranked-marquee">
-              <Text className="getranked-marquee__prefix">
-                While you're waiting for {subjectName} to rank these, you could…
-              </Text>
-              <Text className="getranked-marquee__text">{waitingSuggestion(state.round)}</Text>
-            </Box>
+          <Stack gap="2">
+            {collab ? (
+              <Box className="getranked-marquee">
+                <Text className="getranked-marquee__text">
+                  {subjectName} is ranking their topics.
+                </Text>
+                <Text fontSize={APP_TEXT_SIZES.body}>
+                  Hang tight, you&apos;re about to guess their rankings! <b>{rankerName}</b> will be
+                  the Ranker this round.
+                </Text>
+              </Box>
+            ) : (
+              <Box className="getranked-marquee">
+                <Text className="getranked-marquee__prefix">
+                  While you're waiting for {subjectName} to rank these, you could…
+                </Text>
+                <Text className="getranked-marquee__text">{waitingSuggestion(state.round)}</Text>
+              </Box>
+            )}
             <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
               The cards appear once {subjectName} locks in a ranking.
             </Text>
+            {assumeRanker}
           </Stack>
         </GetRankedCard>
       );
-    } else if (you.can_edit_shared_ranking || (collab && !isSubject)) {
+    } else if (collab && !isSubject) {
       const serverShared = you.shared_ranking ?? dealIds;
-      const sharedIds = sharedDraft?.key === cardsKey ? sharedDraft.ids : serverShared;
-      const guesserCount = state.guesser_ids.length;
-      const confirmedGuessers = state.confirmed_player_ids.filter((id) =>
-        state.guesser_ids.includes(id),
-      );
+      const sharedIds =
+        you.is_ranker && sharedDraft?.key === cardsKey ? sharedDraft.ids : serverShared;
       body = (
         <GetRankedCard>
-          <Stack gap="3">
+          <Stack gap="2">
+            {assumeRanker}
             <Text fontSize={APP_TEXT_SIZES.body}>
-              Work together: drag to build the group&apos;s guess of how <b>{subjectName}</b>{" "}
-              ranked these. Everyone sees changes live.
+              {you.is_ranker ? (
+                <>
+                  <b>You&apos;re the Ranker!</b> Discuss with the team what order you think{" "}
+                  <b>{subjectName}</b> ranked these five topics and confirm when consensus has been
+                  reached.
+                </>
+              ) : (
+                <>
+                  <b>{rankerName}</b> is the Ranker. Discuss with the team how you think{" "}
+                  <b>{subjectName}</b> ranked these five topics.
+                </>
+              )}
             </Text>
             <RankingList
               cards={orderCards(state.cards, sharedIds)}
               dealKey={cardsKey}
               disabled={!you.can_edit_shared_ranking || you.paused}
               onReorder={(ids) => queueSharedRanking(cardsKey, ids)}
-              renderActions={downvoteAction}
+              flag={flag}
             />
-            <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
-              Confirmed ({confirmedGuessers.length}/{guesserCount}):{" "}
-              {confirmedGuessers.map((id) => playerName(players, id)).join(", ") || "nobody yet"}.
-              Any reorder clears everyone&apos;s confirmation.
-            </Text>
-            <HStack gap="2">
-              {you.can_confirm ? (
-                <PondButton
-                  disabled={busy || !!sharedDraft || you.paused}
-                  onClick={() => void act({ type: "confirm_shared_ranking" })}
-                >
-                  Confirm
-                </PondButton>
-              ) : null}
-              {you.can_unconfirm ? (
-                <PondButton
-                  variant="outline"
-          className="getranked-button-outline"
-                  disabled={busy || you.paused}
-                  onClick={() => void act({ type: "unconfirm_shared_ranking" })}
-                >
-                  Unconfirm
-                </PondButton>
-              ) : null}
-            </HStack>
+            {flagHint}
+            {you.can_confirm ? (
+              <PondButton
+                alignSelf="flex-start"
+                disabled={busy || !!sharedDraft || you.paused}
+                onClick={() => void act({ type: "confirm_shared_ranking" })}
+              >
+                Confirm
+              </PondButton>
+            ) : you.is_ranker ? (
+              <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
+                Ranking confirmed. Waiting for players to reconnect…
+              </Text>
+            ) : null}
           </Stack>
         </GetRankedCard>
       );
@@ -431,7 +450,7 @@ export default function GetRankedPlayPage() {
           : "Ranking locked in ✓";
       body = (
         <GetRankedCard>
-          <Stack gap="3">
+          <Stack gap="2">
             <Text fontSize={APP_TEXT_SIZES.body}>
               {isSubject ? (
                 <>
@@ -449,11 +468,9 @@ export default function GetRankedPlayPage() {
               dealKey={cardsKey}
               disabled={!you.can_submit_ranking || you.paused || (isSubject && you.has_submitted && state.mode !== "head_to_head")}
               onReorder={(ids) => setPrivateDraft({ key: cardsKey, ids })}
-              renderActions={downvoteAction}
+              flag={flag}
             />
-            <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
-              ⚠️ flags a topic for review. The card stays in this round.
-            </Text>
+            {flagHint}
             {you.can_submit_ranking ? (
               <PondButton
                 alignSelf="flex-start"
@@ -477,9 +494,28 @@ export default function GetRankedPlayPage() {
     }
 
     body = (
-      <Stack gap="2">
+      <Stack gap="1.5">
         {body}
-        <GetRankedCard>{progress}</GetRankedCard>
+        <GetRankedCard>
+          <Collapsible.Root open={playersOpen} onOpenChange={(d) => setPlayersOpen(d.open)}>
+            <Collapsible.Trigger asChild>
+              <button type="button" className="getranked-players-toggle">
+                <span className="getranked-players-toggle__chevron" aria-hidden>
+                  ›
+                </span>
+                <Text as="span" flex="1" fontWeight="semibold" fontSize={APP_TEXT_SIZES.body}>
+                  Players
+                </Text>
+                <Text as="span" fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
+                  {players.length}
+                </Text>
+              </button>
+            </Collapsible.Trigger>
+            <Collapsible.Content>
+              <Box pt="1.5">{progress}</Box>
+            </Collapsible.Content>
+          </Collapsible.Root>
+        </GetRankedCard>
       </Stack>
     );
   }
@@ -495,7 +531,6 @@ export default function GetRankedPlayPage() {
       const byId = new Map(last.cards.map((c) => [c.topic_id, c.text]));
 
       const groupFinal = last.group_points ?? state.group_points ?? 0;
-      const gameFinal = last.game_points ?? state.game_points ?? 0;
       const deltaClass = `getranked-delta${revealMotion.animate ? " getranked-delta--enter" : ""}`;
       const scoreSummaryClass = `getranked-score-summary${
         revealMotion.animate && !revealMotion.deltaVisible ? " getranked-score-summary--pending" : ""
@@ -505,15 +540,19 @@ export default function GetRankedPlayPage() {
       if (last.mode === "collaborative") {
         const guess = last.shared_ranking ?? [];
         const groupNailed = last.nailed_it ?? isNailedIt(guess, last.subject_ranking);
+        const possibleFinal = last.possible_points ?? state.possible_points ?? MAX_ROUND_POINTS;
+        const possibleBefore = possibleFinal - (last.possible ?? MAX_ROUND_POINTS);
+        const gradeFinal = last.grade ?? (groupFinal * 100) / possibleFinal;
+        const gradeBefore =
+          possibleBefore > 0 ? ((groupFinal - (last.group_delta ?? 0)) * 100) / possibleBefore : 0;
+        const gradeShown = revealMotion.displayScore(gradeBefore * 10, gradeFinal * 10) / 10;
         reveal = (
           <Stack gap="3">
             <div className={scoreSummaryClass}>
-            <GetRankedBanner tone={(last.group_delta ?? 0) > (last.game_delta ?? 0) ? "success" : "info"}>
+            <GetRankedBanner tone={(last.group_delta ?? 0) >= MAX_ROUND_POINTS / 2 ? "success" : "info"}>
               {last.matches ?? 0} exact match{last.matches === 1 ? "" : "es"} ·{" "}
               {runSummary(last.run_lengths ?? runLengths(guess, last.subject_ranking))} ·{" "}
-              {last.earned ?? last.matches ?? 0} of 10 (+{last.group_delta ?? 0} group) ·{" "}
-              {last.misses ?? 0} {(last.misses ?? 0) === 1 ? "card" : "cards"} in the wrong position (+
-              {last.game_delta ?? 0} game)
+              {last.earned ?? last.matches ?? 0} of {MAX_ROUND_POINTS} points this round
             </GetRankedBanner>
             </div>
             <Text fontSize={APP_TEXT_SIZES.body} fontWeight="semibold">
@@ -545,28 +584,13 @@ export default function GetRankedPlayPage() {
               pairStarts={consecutivePairStarts(guess, last.subject_ranking)}
             />
             <div className={scoreSummaryClass}>
-            <HStack gap="2" fontSize={APP_TEXT_SIZES.body}>
-              <Text>
-                Group{" "}
-                <b className="getranked-score">
-                  {revealMotion.displayScore(groupFinal - (last.group_delta ?? 0), groupFinal)}
-                </b>
-                {revealMotion.deltaVisible ? (
-                  <Text as="span" className={`getranked-delta${revealMotion.animate ? " getranked-delta--enter" : ""}`}>
-                    {" "}
-                    {signed(last.group_delta ?? 0)}
-                  </Text>
-                ) : null}
-                {" "}– Game{" "}
-                <b className="getranked-score">
-                  {revealMotion.displayScore(gameFinal - (last.game_delta ?? 0), gameFinal)}
-                </b>
-                {revealMotion.deltaVisible ? (
-                  <Text as="span" className={`getranked-delta${revealMotion.animate ? " getranked-delta--enter" : ""}`}>
-                    {" "}
-                    {signed(last.game_delta ?? 0)}
-                  </Text>
-                ) : null}
+            <HStack gap="2" fontSize={APP_TEXT_SIZES.body} align="baseline" flexWrap="wrap">
+              <Text>Group grade</Text>
+              <Text as="b" className="getranked-score getranked-grade">
+                {formatGrade(gradeShown)}
+              </Text>
+              <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
+                {groupFinal} of {possibleFinal} points
               </Text>
             </HStack>
             </div>
@@ -725,12 +749,12 @@ export default function GetRankedPlayPage() {
           textAlign="center"
           className={resultsMotion.animate ? "getranked-reveal" : ""}
         >
-          <Text fontSize="3xl" aria-hidden>
-            {final.outcome === "win" ? "🎉" : final.outcome === "tie" ? "🤝" : "🤖"}
+          <Text className="getranked-label" fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
+            Final grade
           </Text>
-          <Heading size="lg">{collabOutcomeLabel(final.outcome)}</Heading>
-          <Text className="getranked-score" fontSize="xl" fontWeight="bold">
-            Group {final.group_points ?? 0} – Game {final.game_points ?? 0}
+          <Heading className="getranked-final-grade">{formatGrade(final.grade)}</Heading>
+          <Text className="getranked-score" fontSize={APP_TEXT_SIZES.body} color="fg.muted">
+            {final.group_points ?? 0} of {final.possible_points ?? 0} points
           </Text>
         </Stack>
       );

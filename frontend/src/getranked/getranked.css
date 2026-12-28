@@ -307,7 +307,7 @@
   font-weight: 600;
 }
 
-.getranked-lab button.chakra-button:not(.getranked-button-outline):not(.getranked-button-ghost):not([aria-pressed]),
+.getranked-lab button.chakra-button:not(.getranked-button-outline):not(.getranked-button-ghost):not(.getranked-button-danger):not([aria-pressed]),
 .getranked-lab a.chakra-button:not(.getranked-button-outline) {
   background:
     linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(0, 0, 0, 0.08)),
@@ -328,6 +328,15 @@
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8);
 }
 
+.getranked-lab button.chakra-button.getranked-button-danger {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(0, 0, 0, 0.08)),
+    var(--gr-brick) !important;
+  color: #f7f3ea !important;
+  border: 1px solid #6e3d37 !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+
 .getranked-lab button.chakra-button.getranked-button-ghost {
   background: transparent !important;
   color: var(--gr-charcoal) !important;
@@ -340,7 +349,7 @@
   border-color: var(--gr-cyan) !important;
 }
 
-.getranked-lab button.chakra-button:not(.getranked-button-outline):not(.getranked-button-ghost):not([aria-pressed]):hover:not(:disabled):not([data-disabled]) {
+.getranked-lab button.chakra-button:not(.getranked-button-outline):not(.getranked-button-ghost):not(.getranked-button-danger):not([aria-pressed]):hover:not(:disabled):not([data-disabled]) {
   background:
     linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(0, 0, 0, 0.06)),
     var(--gr-sage-deep) !important;
@@ -351,6 +360,13 @@
 .getranked-lab a.chakra-button.getranked-button-outline:hover {
   background: #ece7db !important;
   color: var(--gr-indigo) !important;
+}
+
+.getranked-lab button.chakra-button.getranked-button-danger:hover:not(:disabled):not([data-disabled]) {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.12), rgba(0, 0, 0, 0.08)),
+    #6e3d37 !important;
+  color: #f7f3ea !important;
 }
 
 .getranked-lab button.chakra-button.getranked-button-ghost:hover:not(:disabled):not([data-disabled]) {
@@ -462,11 +478,121 @@
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55);
 }
 
-.getranked-lab .getranked-slot--dragging {
+.getranked-lab .getranked-slot--dragging > .getranked-card {
   border-color: var(--gr-cyan) !important;
   box-shadow:
     0 4px 12px rgba(44, 48, 46, 0.16),
     inset 0 0 0 1px rgba(79, 154, 163, 0.4);
+}
+
+.getranked-lab .getranked-ranking {
+  display: flex;
+  align-items: stretch;
+  gap: 0.5rem;
+}
+
+/* Fixed laboratory gauge beside the sorting list. */
+.getranked-lab .getranked-scale {
+  position: relative;
+  flex: 0 0 9px;
+  width: 9px;
+  border: 1px solid var(--gr-grey-deep);
+  border-radius: 5px;
+  box-shadow:
+    inset 1px 0 0 rgba(255, 255, 255, 0.45),
+    0 0 0 1px var(--gr-silver);
+}
+
+.getranked-lab .getranked-scale::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background-image: linear-gradient(180deg, transparent calc(100% - 1px), rgba(44, 48, 46, 0.55) 0);
+  background-size: 100% calc(100% / var(--gr-scale-steps, 5));
+  background-repeat: repeat-y;
+  clip-path: inset(0 0 2px 40%);
+}
+
+.getranked-lab .getranked-swipe-row {
+  position: relative;
+  overflow: hidden;
+  overflow: clip;
+  border-radius: 2px;
+}
+
+.getranked-lab .getranked-swipe-row.getranked-slot--dragging {
+  overflow: visible;
+}
+
+.getranked-lab .getranked-card {
+  position: relative;
+  z-index: 1;
+  color: var(--gr-charcoal);
+  background-color: #eef0ea;
+  background-image: linear-gradient(100deg, rgba(247, 243, 234, 0.95), rgba(222, 232, 230, 0.9));
+  border: 1px solid var(--gr-grey);
+  transition: transform 180ms ease-out;
+  outline: none;
+}
+
+.getranked-lab .getranked-card--swipeable {
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.getranked-lab .getranked-card--swiping {
+  transition: none;
+}
+
+.getranked-lab .getranked-flag {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border: 0;
+  background: #b08d45;
+  color: #fff;
+  font-family: var(--gr-mono) !important;
+  font-size: 0.72rem;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+  pointer-events: none;
+  transition: transform 180ms ease-out;
+}
+
+.getranked-lab .getranked-flag span {
+  font-family: inherit;
+}
+
+.getranked-lab .getranked-flag--visible {
+  pointer-events: auto;
+}
+
+.getranked-lab .getranked-flag--swiping {
+  transition: none;
+}
+
+.getranked-lab .getranked-slot--dragging > .getranked-flag {
+  visibility: hidden;
+}
+
+.getranked-lab .getranked-flag[aria-disabled="true"] {
+  background: var(--gr-grey-deep);
+  cursor: default;
+}
+
+.getranked-lab .getranked-flag:focus-visible {
+  outline: 2px solid var(--gr-cyan);
+  outline-offset: -3px;
 }
 
 .getranked-lab .getranked-rank-badge {
@@ -500,9 +626,32 @@
 }
 
 /* Observation list */
+.getranked-lab .getranked-players-toggle {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 0.5rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.getranked-lab .getranked-players-toggle__chevron {
+  display: inline-block;
+  line-height: 1;
+  transition: transform 0.15s ease;
+}
+
+.getranked-lab .getranked-players-toggle[aria-expanded="true"] .getranked-players-toggle__chevron {
+  transform: rotate(90deg);
+}
+
 .getranked-lab .getranked-observation {
   border-bottom: 1px solid rgba(167, 170, 163, 0.45);
-  padding-bottom: 0.3rem;
+  padding-bottom: 0.2rem;
 }
 
 .getranked-lab .getranked-observation:last-child {
@@ -821,6 +970,18 @@
   }
 }
 
+.getranked-lab .getranked-grade {
+  font-size: 1.35rem;
+}
+
+.getranked-lab .getranked-final-grade {
+  font-family: var(--gr-mono) !important;
+  font-size: 3rem;
+  font-weight: 500;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
 .getranked-lab .getranked-game-title {
   font-family: var(--gr-display) !important;
   letter-spacing: -0.02em;
@@ -915,7 +1076,9 @@
     animation: none;
   }
 
-  .getranked-lab .getranked-slot {
+  .getranked-lab .getranked-slot,
+  .getranked-lab .getranked-card,
+  .getranked-lab .getranked-flag {
     transition: none;
   }
 

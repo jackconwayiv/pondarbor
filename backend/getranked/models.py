@@ -181,15 +181,17 @@ class GetRankedTopicSession(models.Model):
 
 
 class GetRankedGameResult(models.Model):
-    """Outcome of a completed game: the group-vs-game tally (collaborative) or final standings."""
+    """Outcome of a completed game: the group's grade (collaborative) or final standings."""
 
     session = models.OneToOneField(
         GetRankedSession, on_delete=models.CASCADE, related_name="result"
     )
     mode = models.CharField(max_length=20, choices=GameMode.choices)
     group_points = models.IntegerField(default=0)
+    # Collaborative only: points the group could have earned across every round.
+    possible_points = models.PositiveIntegerField(default=0)
+    # Legacy group-vs-game tally and win / tie / loss outcome from before grades.
     game_points = models.IntegerField(default=0)
-    # Collaborative only (win / tie / loss); blank for competitive and head-to-head.
     outcome = models.CharField(max_length=10, blank=True, default="")
     # [{player_id, user_id, display_name, avatar_emoji, rank, score, rank_distance,
     #   best_round_matches, is_winner}] in placement order.

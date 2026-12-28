@@ -23,11 +23,8 @@ CARDS_PER_ROUND = 5
 # Points for each card placed in the Subject's exact position. Correct sequential runs
 # add their length. No mode assigns negative points.
 MATCH_POINTS = 1
-
-# Collaborative final outcomes (group points vs. game points).
-OUTCOME_WIN = "win"
-OUTCOME_TIE = "tie"
-OUTCOME_LOSS = "loss"
+# A perfect guess: every card exact, plus one run spanning every card.
+MAX_ROUND_POINTS = CARDS_PER_ROUND * MATCH_POINTS + CARDS_PER_ROUND
 
 # Lobby sessions older than this are auto-closed when a user visits the entry page.
 STALE_OPEN_LOBBY_AGE_HOURS = 24

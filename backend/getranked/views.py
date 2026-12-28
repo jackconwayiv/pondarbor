@@ -22,7 +22,7 @@ from getranked.actions import (
     reject_proposed_topic,
 )
 from getranked.deal import available_topic_count
-from getranked.endgame import full_lifetime_stats_for_user, lifetime_stats_for_user
+from getranked.endgame import collab_grade, full_lifetime_stats_for_user, lifetime_stats_for_user
 from getranked.gameplay import (
     IN_GAME_STATUSES,
     active_players,
@@ -38,7 +38,9 @@ from getranked.gameplay import (
     next_round_or_finish,
     ordered_players,
     session_mode,
-    shared_confirmed_ids,
+    ranker_confirmed,
+    ranker_id_for,
+    ranker_is_away,
     start_game,
     subject_ranks_first,
     guessers_waiting_for_subject,
@@ -69,14 +71,14 @@ Status = GetRankedSession.Status
 PLAYER_TOKEN_HEADER = "X-Getranked-Player-Token"
 HOST_TOKEN_HEADER = "X-Getranked-Host-Token"
 
-HOST_ACTIONS = frozenset(("start_game", "set_options", "set_player_paused"))
+HOST_ACTIONS = frozenset(("start_game", "set_options", "set_player_paused", "remove_player"))
 # Player actions that need a live (not effectively paused) seat.
 ACTIVE_SEAT_ACTIONS = frozenset(
     (
         "submit_ranking",
         "update_shared_ranking",
         "confirm_shared_ranking",
-        "unconfirm_shared_ranking",
+        "assume_ranker",
         "skip_card",
         "downvote_card",
         "next_round",
@@ -271,8 +273,8 @@ def _serialize_my_session_row(session: GetRankedSession, user_id: int) -> dict:
         result_payload = {
             "mode": res.mode,
             "group_points": res.group_points,
-            "game_points": res.game_points,
-            "outcome": res.outcome,
+            "possible_points": res.possible_points,
+            "grade": collab_grade(res.group_points, res.possible_points),
             "rounds": res.rounds,
             "winner_names": [
                 row.get("display_name", "") for row in res.scores_snapshot or [] if row.get("is_winner")
@@ -477,13 +479,24 @@ def _require_collab_guesser(session, state, actor) -> Response | None:
         return _bad("The shared ranking is only used in collaborative mode.")
     if _is_subject(state, actor):
         return _bad("The Subject ranks privately this round.", 403)
-    if guessers_waiting_for_subject(session, state):
-        return _bad("Wait for the Subject to lock in their ranking.")
     return None
 
 
-def _act_update_shared_ranking(session, state, actor, data, **_):
+def _require_ranker(session, state, players, actor) -> Response | None:
     err = _require_collab_guesser(session, state, actor)
+    if err is not None:
+        return err
+    if guessers_waiting_for_subject(session, state):
+        return _bad("Wait for the Subject to lock in their ranking.")
+    if ranker_id_for(state, players) != actor.id:
+        return _bad("Only the Ranker can change or confirm the group's ranking.", 403)
+    if ranker_confirmed(state):
+        return _bad("The group's ranking is already confirmed.")
+    return None
+
+
+def _act_update_shared_ranking(session, state, players, actor, data, **_):
+    err = _require_ranker(session, state, players, actor)
     if err is not None:
         return err
     try:
@@ -491,29 +504,28 @@ def _act_update_shared_ranking(session, state, actor, data, **_):
     except ValueError as exc:
         return _bad(str(exc))
     state["shared_ranking"] = ranking
-    state["shared_confirmed"] = []
     return None
 
 
-def _act_confirm_shared_ranking(session, state, actor, **_):
-    err = _require_collab_guesser(session, state, actor)
+def _act_confirm_shared_ranking(session, state, players, actor, **_):
+    err = _require_ranker(session, state, players, actor)
     if err is not None:
         return err
-    confirmed = shared_confirmed_ids(state)
-    if actor.id in confirmed:
-        return _bad("You already confirmed.")
-    state["shared_confirmed"] = sorted(confirmed | {actor.id})
+    state["ranker_confirmed"] = True
     return None
 
 
-def _act_unconfirm_shared_ranking(session, state, actor, **_):
+def _act_assume_ranker(session, state, players, actor, **_):
     err = _require_collab_guesser(session, state, actor)
     if err is not None:
         return err
-    confirmed = shared_confirmed_ids(state)
-    if actor.id not in confirmed:
-        return _bad("You have not confirmed.")
-    state["shared_confirmed"] = sorted(confirmed - {actor.id})
+    if ranker_id_for(state, players) == actor.id:
+        return _bad("You are already the Ranker.")
+    if ranker_confirmed(state):
+        return _bad("The group's ranking is already confirmed.")
+    if not ranker_is_away(state, players, session.status):
+        return _bad("The Ranker is here.", status.HTTP_409_CONFLICT)
+    state["ranker_player_id"] = actor.id
     return None
 
 
@@ -595,6 +607,22 @@ def _act_set_player_paused(session, state, players, data, **_):
     return None
 
 
+def _act_remove_player(session, state, players, data, **_):
+    target_id = data.get("target_player_id")
+    if target_id is None:
+        return _bad("target_player_id is required.")
+    if session.status != Status.LOBBY:
+        return _bad("Players can only be removed before the game starts.")
+    target = next((p for p in players if p.id == int(target_id)), None)
+    if target is None:
+        return _bad("Player not found in this session.")
+    host_id = state.get("host_player_id")
+    if host_id is not None and int(host_id) == target.id:
+        return _bad("The room creator cannot be removed.")
+    target.delete()
+    return None
+
+
 def _act_leave_game(session, state, actor, **_):
     if session.status != Status.LOBBY:
         return _bad("You can only leave before the game starts.")
@@ -611,11 +639,12 @@ ACTION_HANDLERS = {
     "submit_ranking": _act_submit_ranking,
     "update_shared_ranking": _act_update_shared_ranking,
     "confirm_shared_ranking": _act_confirm_shared_ranking,
-    "unconfirm_shared_ranking": _act_unconfirm_shared_ranking,
+    "assume_ranker": _act_assume_ranker,
     "skip_card": _act_skip_card,
     "downvote_card": _act_downvote_card,
     "next_round": _act_next_round,
     "set_player_paused": _act_set_player_paused,
+    "remove_player": _act_remove_player,
     "leave_game": _act_leave_game,
 }
 

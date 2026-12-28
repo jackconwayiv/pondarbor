@@ -14,7 +14,7 @@ from rest_framework.test import APIClient
 from achievements.models import UserAchievement
 from getranked import constants
 from getranked.deal import draw_topics, replace_topic
-from getranked.endgame import compute_standings
+from getranked.endgame import compute_standings, full_lifetime_stats_for_user
 from getranked.gameplay import count_matches, rank_distance, run_lengths, score_guess
 from getranked.models import (
     GetRankedGameResult,
@@ -389,6 +389,36 @@ class LobbyAndStartTests(GetRankedGameTestBase):
         self.assertEqual(session.mode, "competitive")
         self.assertEqual(session.round_count, 9)
 
+    def test_host_removes_player_before_start(self):
+        self._create_room(guests=2)
+        guest = next(pid for pid in self._player_ids() if pid != self.host_player_id)
+        guest_token = self.tokens[guest]
+        self._err({"type": "remove_player", "target_player_id": guest}, code=403, player_id=guest)
+        self._err(
+            {"type": "remove_player", "target_player_id": self.host_player_id},
+            host=True,
+        )
+        body = self._ok({"type": "remove_player", "target_player_id": guest}, host=True)
+        self.assertEqual([p["id"] for p in body["players"]], [pid for pid in self._player_ids()])
+        self.assertNotIn(guest, self._player_ids())
+        hand = self.client.get(
+            f"/api/v1/getranked/sessions/{self.code}/hand/",
+            HTTP_X_GETRANKED_PLAYER_TOKEN=guest_token,
+        )
+        self.assertEqual(hand.status_code, 403)
+        rejoined = APIClient().post(
+            f"/api/v1/getranked/sessions/{self.code}/join/",
+            {"display_name": "Guest 0"},
+            format="json",
+        )
+        self.assertEqual(rejoined.status_code, 201, rejoined.content)
+        self._connect_all()
+        self._start()
+        self._err(
+            {"type": "remove_player", "target_player_id": rejoined.json()["player"]["id"]},
+            host=True,
+        )
+
     def test_set_options_validation_and_host_gate(self):
         self._create_room(guests=2)
         self._err({"type": "set_options", "mode": "head_to_head"}, host=True)
@@ -479,144 +509,230 @@ class SkipAndDownvoteTests(GetRankedGameTestBase):
 class CollaborativeTests(GetRankedGameTestBase):
     def setUp(self):
         super().setUp()
-        self._create_room(guests=2, guest_accounts=True, rounds_per_player=1)
+        self._create_room(guests=3, guest_accounts=True, rounds_per_player=1)
         self._start()
 
-    def test_shared_ranking_sync_confirm_and_scoring(self):
+    def _ranker(self) -> int:
+        return self._state()["ranker_player_id"]
+
+    def _watchers(self) -> list[int]:
+        return [g for g in self._guessers() if g != self._ranker()]
+
+    def test_ranker_only_controls_sync_and_single_confirm(self):
         subject = self._subject()
-        g1, g2 = self._guessers()
+        ranker = self._ranker()
+        watcher = self._watchers()[0]
         cards = self._cards()
         self.assertEqual(self._state()["shared_ranking"], cards)
 
         # Guessers cannot submit private rankings; the subject cannot touch the shared one.
-        self._err({"type": "submit_ranking", "ranking": cards}, player_id=g1)
+        self._err({"type": "submit_ranking", "ranking": cards}, player_id=ranker)
         self._err({"type": "update_shared_ranking", "ranking": cards}, code=403, player_id=subject)
 
-        self._err({"type": "confirm_shared_ranking"}, player_id=g1)
-        self._err({"type": "update_shared_ranking", "ranking": cards}, player_id=g2)
-        self.assertEqual(self._hand(g1)["state"]["cards"], [])
-        self.assertTrue(self._hand(g1)["state"]["you"]["waiting_for_subject"])
+        self._err({"type": "confirm_shared_ranking"}, player_id=ranker)
+        self._err({"type": "update_shared_ranking", "ranking": cards}, player_id=ranker)
+        waiting = self._hand(watcher)["state"]
+        self.assertEqual(waiting["cards"], [])
+        self.assertTrue(waiting["you"]["waiting_for_subject"])
+        self.assertEqual(waiting["ranker_player_id"], ranker)
+        self.assertIsNone(waiting["grade"])
         self.assertEqual(len(self._hand(subject)["state"]["cards"]), 5)
 
         self._ok({"type": "submit_ranking", "ranking": cards}, player_id=subject)
         self._err({"type": "submit_ranking", "ranking": list(reversed(cards))}, player_id=subject)
         self.assertEqual(self._state()["rankings"][str(subject)], cards)
-        self.assertEqual(len(self._hand(g1)["state"]["cards"]), 5)
+
+        self._err({"type": "update_shared_ranking", "ranking": cards}, code=403, player_id=watcher)
+        self._err({"type": "confirm_shared_ranking"}, code=403, player_id=watcher)
 
         v_before = self._session().state_version
         shared = [cards[1], cards[0], *cards[2:]]
-        self._ok({"type": "confirm_shared_ranking"}, player_id=g1)
-        self._ok({"type": "update_shared_ranking", "ranking": shared}, player_id=g2)
+        self._ok({"type": "update_shared_ranking", "ranking": shared}, player_id=ranker)
         self.assertGreater(self._session().state_version, v_before)
-        self.assertEqual(self._state()["shared_confirmed"], [])
-        self.assertEqual(self._hand(g1)["state"]["you"]["shared_ranking"], shared)
+        seen = self._hand(watcher)["state"]
+        self.assertEqual(len(seen["cards"]), 5)
+        self.assertEqual(seen["you"]["shared_ranking"], shared)
+        self.assertFalse(seen["you"]["can_edit_shared_ranking"])
+        self.assertFalse(seen["you"]["can_confirm"])
+        self.assertTrue(seen["you"]["can_downvote"])
+        self.assertTrue(self._hand(ranker)["state"]["you"]["can_edit_shared_ranking"])
         self.assertIsNone(self._hand(subject)["state"]["you"]["shared_ranking"])
 
-        self._ok({"type": "confirm_shared_ranking"}, player_id=g1)
-        self.assertEqual(self._session().status, Status.RANKING)
-        body = self._ok({"type": "confirm_shared_ranking"}, player_id=g2)
-
+        body = self._ok({"type": "confirm_shared_ranking"}, player_id=ranker)
         self.assertEqual(body["status"], "reveal")
         last = body["state"]["last_round"]
         self.assertEqual(last["matches"], 3)
         self.assertEqual(last["run_lengths"], [3])
         self.assertEqual(last["group_delta"], 6)
-        self.assertEqual(last["game_delta"], 2)
+        self.assertEqual(last["possible_points"], 10)
+        self.assertEqual(last["grade"], 60.0)
+        self.assertEqual(last["ranker_player_id"], ranker)
         self.assertFalse(last["nailed_it"])
         self.assertEqual(body["state"]["group_points"], 6)
-        self.assertEqual(body["state"]["game_points"], 2)
+        self.assertEqual(body["state"]["grade"], 60.0)
         self.assertEqual(last["subject_ranking"], cards)
         self.assertEqual(GetRankedTopic.objects.get(id=cards[0]).miss_count, 1)
         self.assertEqual(GetRankedTopic.objects.get(id=cards[4]).match_count, 1)
         self.assertEqual(GetRankedTopic.objects.get(id=cards[0]).points_total, 0)
 
     def test_invalid_ranking_rejected(self):
-        g1 = self._guessers()[0]
+        ranker = self._ranker()
         cards = self._cards()
         self._ok({"type": "submit_ranking", "ranking": cards}, player_id=self._subject())
-        self._err({"type": "update_shared_ranking", "ranking": cards[:4]}, player_id=g1)
-        self._err({"type": "update_shared_ranking", "ranking": [cards[0]] * 5}, player_id=g1)
-        self._err({"type": "update_shared_ranking", "ranking": [*cards[:4], 999999]}, player_id=g1)
+        self._err({"type": "update_shared_ranking", "ranking": cards[:4]}, player_id=ranker)
+        self._err({"type": "update_shared_ranking", "ranking": [cards[0]] * 5}, player_id=ranker)
+        self._err(
+            {"type": "update_shared_ranking", "ranking": [*cards[:4], 999999]}, player_id=ranker
+        )
 
     def _play_round(self, *, perfect: bool):
         subject = self._subject()
         cards = self._cards()
         self._ok({"type": "submit_ranking", "ranking": cards}, player_id=subject)
         guess = cards if perfect else [cards[1], cards[2], cards[3], cards[4], cards[0]]
-        self._ok({"type": "update_shared_ranking", "ranking": guess}, player_id=self._guessers()[0])
-        for g in self._guessers():
-            self._ok({"type": "confirm_shared_ranking"}, player_id=g)
+        self._ok({"type": "update_shared_ranking", "ranking": guess}, player_id=self._ranker())
+        self._ok({"type": "confirm_shared_ranking"}, player_id=self._ranker())
         self.assertEqual(self._session().status, Status.REVEAL)
 
-    def test_full_game_win_records_result_stats_and_achievement(self):
-        subjects = []
-        for i in range(3):
-            subjects.append(self._subject())
-            self._play_round(perfect=i < 2)
+    def test_ranker_follows_subject_and_wraps_around(self):
+        seats = self._player_ids()
+        pairs = []
+        for _ in range(4):
+            pairs.append((self._subject(), self._ranker()))
+            self._play_round(perfect=True)
             self._next()
+        self.assertEqual(pairs, [(seats[i], seats[(i + 1) % 4]) for i in range(4)])
+
+    def test_ranker_skips_unavailable_player_at_round_start(self):
+        seats = self._player_ids()
+        self._play_round(perfect=True)
+        GetRankedPlayer.objects.filter(id=seats[2]).update(connection_count=0)
+        self._next()
+        self.assertEqual(self._subject(), seats[1])
+        self.assertEqual(self._ranker(), seats[3])
+        GetRankedPlayer.objects.filter(id=seats[2]).update(connection_count=1)
+        self.assertEqual(self._hand(seats[2])["state"]["ranker_player_id"], seats[3])
+
+    def test_assume_ranker_when_ranker_is_away(self):
+        subject = self._subject()
+        ranker = self._ranker()
+        w1, w2 = self._watchers()
+        cards = self._cards()
+        self._err({"type": "assume_ranker"}, code=409, player_id=w1)
+
+        # Available while the Subject is still ranking.
+        GetRankedPlayer.objects.filter(id=ranker).update(connection_count=0)
+        self.assertTrue(self._hand(w1)["state"]["you"]["can_assume_ranker"])
+        self.assertFalse(self._hand(subject)["state"]["you"]["can_assume_ranker"])
+        self._err({"type": "assume_ranker"}, code=403, player_id=subject)
+        GetRankedPlayer.objects.filter(id=ranker).update(connection_count=1)
+        self.assertFalse(self._hand(w1)["state"]["you"]["can_assume_ranker"])
+
+        self._ok({"type": "submit_ranking", "ranking": cards}, player_id=subject)
+        shared = list(reversed(cards))
+        self._ok({"type": "update_shared_ranking", "ranking": shared}, player_id=ranker)
+        GetRankedPlayer.objects.filter(id=ranker).update(connection_count=0)
+        body = self._ok({"type": "assume_ranker"}, player_id=w1)
+        self.assertEqual(body["state"]["ranker_player_id"], w1)
+        self.assertEqual(body["state"]["you"]["shared_ranking"], shared)
+        self.assertTrue(body["state"]["you"]["can_edit_shared_ranking"])
+        self.assertFalse(self._hand(w2)["state"]["you"]["can_assume_ranker"])
+        self._err({"type": "assume_ranker"}, code=409, player_id=w2)
+
+        GetRankedPlayer.objects.filter(id=ranker).update(connection_count=1)
+        self.assertEqual(self._hand(ranker)["state"]["ranker_player_id"], w1)
+        self._err({"type": "confirm_shared_ranking"}, code=403, player_id=ranker)
+
+        GetRankedPlayer.objects.filter(id=w1).update(host_paused=True)
+        self.assertTrue(self._hand(w2)["state"]["you"]["can_assume_ranker"])
+        self._ok({"type": "assume_ranker"}, player_id=w2)
+        body = self._ok({"type": "confirm_shared_ranking"}, player_id=w2)
+        self.assertEqual(body["status"], "reveal")
+
+    def test_full_game_records_grade_and_stats(self):
+        subjects = []
+        grades = []
+        for i in range(4):
+            subjects.append(self._subject())
+            self._play_round(perfect=i < 3)
+            grades.append(self._state()["round_results"][-1]["grade"])
+            self._next()
+        self.assertEqual(grades, [100.0, 100.0, 100.0, 85.0])
         self.assertEqual(sorted(subjects), sorted(self._player_ids()))
         session = self._session()
         self.assertEqual(session.status, Status.ENDED)
         self.assertEqual(session.ended_reason, "completed")
         final = session.state["final"]
-        self.assertEqual(final["group_points"], 24)
-        self.assertEqual(final["game_points"], 5)
+        self.assertEqual(final["group_points"], 34)
+        self.assertEqual(final["possible_points"], 40)
+        self.assertEqual(final["grade"], 85.0)
         self.assertTrue(session.state["round_results"][0]["nailed_it"])
-        self.assertFalse(session.state["round_results"][2]["nailed_it"])
-        self.assertEqual(final["outcome"], "win")
+        self.assertFalse(session.state["round_results"][3]["nailed_it"])
 
         result = GetRankedGameResult.objects.get(session=session)
         self.assertEqual(result.mode, "collaborative")
-        self.assertEqual(result.outcome, "win")
-        self.assertEqual(result.group_points, 24)
-        self.assertEqual(result.game_points, 5)
+        self.assertEqual(result.group_points, 34)
+        self.assertEqual(result.possible_points, 40)
         placements = GetRankedSessionPlacement.objects.filter(session=session)
-        self.assertEqual(placements.count(), 3)
-        self.assertTrue(all(p.collab_outcome == "win" and p.rank is None for p in placements))
+        self.assertEqual(placements.count(), 4)
+        self.assertTrue(all(not p.is_winner and p.rank is None for p in placements))
+
+        mine = self.client.get("/api/v1/getranked/sessions/mine/").json()
+        self.assertEqual(mine["completed"][0]["result"]["grade"], 85.0)
 
         for user in [self.host_user, *self.guest_users]:
             stats = GetRankedUserStats.objects.get(user=user)
             self.assertEqual(stats.games_completed, 1)
-            self.assertEqual(stats.collaborative_wins, 1)
-            self.assertEqual(stats.points_scored, 24)
+            self.assertEqual(stats.points_scored, 34)
+            lifetime = full_lifetime_stats_for_user(user.id)
+            self.assertEqual(lifetime["best_collaborative_grade"], 85.0)
+            self.assertEqual(lifetime["average_collaborative_grade"], 85.0)
             self.assertTrue(Profile.objects.get(user=user).getranked_completed_session)
-            self.assertTrue(
+            self.assertFalse(
                 UserAchievement.objects.filter(
                     user=user, achievement__slug="getranked_got_ranked"
                 ).exists()
             )
 
-    def test_loss_outcome_has_no_got_ranked(self):
-        for _ in range(3):
+    def test_lifetime_grades_average_each_game_equally(self):
+        for _ in range(4):
+            self._play_round(perfect=True)
+            self._next()
+        other = GetRankedSession.objects.create(short_code="OTHR", mode="collaborative")
+        seat = GetRankedPlayer.objects.create(
+            session=other, user=self.host_user, display_name="Host", avatar_emoji="🦊"
+        )
+        GetRankedGameResult.objects.create(
+            session=other, mode="collaborative", group_points=15, possible_points=30, rounds=3
+        )
+        GetRankedSessionPlacement.objects.create(
+            session=other, player=seat, user=self.host_user, mode="collaborative"
+        )
+        lifetime = full_lifetime_stats_for_user(self.host_user.id)
+        self.assertEqual(lifetime["best_collaborative_grade"], 100.0)
+        self.assertEqual(lifetime["average_collaborative_grade"], 75.0)
+
+    def test_grade_backfill_rescores_stored_rounds(self):
+        from importlib import import_module
+
+        from django.apps import apps
+
+        for _ in range(4):
             self._play_round(perfect=False)
             self._next()
         session = self._session()
-        self.assertEqual(session.state["final"]["outcome"], "loss")
-        self.assertEqual(GetRankedGameResult.objects.get(session=session).outcome, "loss")
-        self.assertFalse(
-            UserAchievement.objects.filter(achievement__slug="getranked_got_ranked").exists()
-        )
+        state = session.state
+        for rr in state["round_results"]:
+            rr["earned"] = 3
+            rr.pop("possible")
+        state["group_points"] = 12
+        GetRankedSession.objects.filter(id=session.id).update(state=state)
+        GetRankedGameResult.objects.filter(session=session).update(group_points=12, possible_points=0)
 
-
-class CollaborativeTieTests(GetRankedGameTestBase):
-    def test_tie_when_group_equals_game(self):
-        # 2 rounds per player x 3 seats = 6 rounds.
-        # Guess [3, 4, 5, 1, 2] has runs of 3 and 2, earning 5, and gives the game 5 misses.
-        self._create_room(guests=2, guest_accounts=True, rounds_per_player=2)
-        self._start()
-        for i in range(6):
-            subject = self._subject()
-            cards = self._cards()
-            self._ok({"type": "submit_ranking", "ranking": cards}, player_id=subject)
-            guess = [cards[2], cards[3], cards[4], cards[0], cards[1]]
-            self._ok({"type": "update_shared_ranking", "ranking": guess}, player_id=self._guessers()[0])
-            for g in self._guessers():
-                self._ok({"type": "confirm_shared_ranking"}, player_id=g)
-            self._next()
-        final = self._state()["final"]
-        self.assertEqual(final["group_points"], final["game_points"])
-        self.assertEqual(final["outcome"], "tie")
-        self.assertEqual(GetRankedUserStats.objects.get(user=self.host_user).collaborative_ties, 1)
+        import_module("getranked.migrations.0002_collaborative_grade").backfill_grades(apps, None)
+        result = GetRankedGameResult.objects.get(session=session)
+        self.assertEqual((result.group_points, result.possible_points), (16, 40))
+        self.assertEqual(self._state()["final"]["grade"], 40.0)
 
 
 class CompetitiveTests(GetRankedGameTestBase):

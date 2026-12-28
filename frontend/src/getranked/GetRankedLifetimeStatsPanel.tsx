@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useAppSession } from "../auth/AppSessionContext";
 import { APP_TEXT_SIZES } from "../theme/typography";
 import { fetchGetRankedLifetimeStats } from "./api";
+import { formatGrade } from "./getrankedUi";
 import type { GetRankedLifetimeCounters } from "./types";
 
 function StatRow({ label, value }: { label: string; value: string | number }) {
@@ -35,15 +36,18 @@ function SectionHeading({ children }: { children: string }) {
 }
 
 export function GetRankedLifetimeStatsGrid({ stats }: { stats: GetRankedLifetimeCounters }) {
-  const totalWins = stats.collaborative_wins + stats.competitive_wins + stats.h2h_wins;
+  const totalWins = stats.competitive_wins + stats.h2h_wins;
   return (
     <SimpleGrid columns={{ base: 1, md: 2 }} gap="4">
       <Stack gap="1">
         <SectionHeading>Games</SectionHeading>
         <StatRow label="Games completed" value={stats.games_completed} />
         <StatRow label="Total wins" value={totalWins} />
-        <StatRow label="Collaborative wins" value={stats.collaborative_wins} />
-        <StatRow label="Collaborative ties" value={stats.collaborative_ties} />
+        <StatRow label="Best collaborative grade" value={formatGrade(stats.best_collaborative_grade)} />
+        <StatRow
+          label="Average collaborative grade"
+          value={formatGrade(stats.average_collaborative_grade)}
+        />
         <StatRow label="Competitive wins" value={stats.competitive_wins} />
         <StatRow label="Head-to-Head wins" value={stats.h2h_wins} />
       </Stack>

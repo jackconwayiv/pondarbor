@@ -12,7 +12,8 @@ from django.utils import timezone
 from getranked import constants
 from getranked.deal import draw_topics, replace_topic
 from getranked.endgame import (
-    collab_outcome,
+    collab_grade,
+    collab_possible_points,
     compute_standings,
     mark_getranked_completion_for_session_users,
     record_game_result,
@@ -86,6 +87,38 @@ def incoming_subject_id(
         if not p.host_paused:
             return p.id
     return None
+
+
+def choose_ranker_id(
+    players: list[GetRankedPlayer], subject_id: int | None, status: str
+) -> int | None:
+    """Next available seat after the Subject, wrapping around. Falls back to the next seat."""
+    if len(players) < 2 or subject_id is None:
+        return None
+    ranker_id = incoming_subject_id(players, subject_id, status)
+    if ranker_id is not None and ranker_id != subject_id:
+        return ranker_id
+    ids = [p.id for p in players]
+    start = ids.index(subject_id) if subject_id in ids else -1
+    return ids[(start + 1) % len(ids)]
+
+
+def ranker_id_for(state: dict, players: list[GetRankedPlayer]) -> int | None:
+    """This round's Ranker. Rounds dealt before the role existed use the next seat."""
+    stored = state.get("ranker_player_id")
+    if stored is not None:
+        return int(stored)
+    subject_id = state.get("subject_player_id")
+    ids = [p.id for p in players]
+    if len(ids) < 2 or subject_id not in ids:
+        return None
+    return ids[(ids.index(subject_id) + 1) % len(ids)]
+
+
+def ranker_is_away(state: dict, players: list[GetRankedPlayer], status: str) -> bool:
+    ranker_id = ranker_id_for(state, players)
+    ranker = next((p for p in players if p.id == ranker_id), None)
+    return ranker is None or effective_paused(ranker, status)
 
 
 def designated_next_actor_id(
@@ -192,8 +225,8 @@ def submitted_ids(state: dict) -> set[int]:
     return {int(pid) for pid in rankings(state)}
 
 
-def shared_confirmed_ids(state: dict) -> set[int]:
-    return {int(v) for v in state.get("shared_confirmed") or []}
+def ranker_confirmed(state: dict) -> bool:
+    return bool(state.get("ranker_confirmed"))
 
 
 def validate_ranking(state: dict, raw) -> list[int]:
@@ -239,7 +272,9 @@ def _reset_round_fields(state: dict) -> None:
     state["skipped_topic"] = None
     state["rankings"] = {}
     state["shared_ranking"] = []
-    state["shared_confirmed"] = []
+    state["ranker_player_id"] = None
+    state["ranker_confirmed"] = False
+    state.pop("shared_confirmed", None)
     state["downvotes"] = {}
 
 
@@ -269,7 +304,6 @@ def start_game(
         "rounds_per_player": session.rounds_per_player,
         "subject_player_id": None,
         "group_points": 0,
-        "game_points": 0,
         "round_results": [],
         "final": None,
         "ended_reason": "",
@@ -296,6 +330,10 @@ def begin_round(session: GetRankedSession, state: dict, players: list[GetRankedP
     state["subject_player_id"] = incoming_subject_id(
         players, state.get("subject_player_id"), session.status
     )
+    if is_collaborative(session, state):
+        state["ranker_player_id"] = choose_ranker_id(
+            players, state["subject_player_id"], session.status
+        )
     return True
 
 
@@ -315,7 +353,7 @@ def apply_skip_card(session: GetRankedSession, state: dict, topic_id: int) -> bo
     state["skipped_topic"] = {"topic_id": int(old["topic_id"]), "text": old["text"]}
     state["rankings"] = {}
     state["shared_ranking"] = card_ids(state)
-    state["shared_confirmed"] = []
+    state["ranker_confirmed"] = False
     return True
 
 
@@ -361,7 +399,9 @@ def resolve_round(session: GetRankedSession, state: dict, players: list[GetRanke
         shared = list(state.get("shared_ranking") or [])
         scored = score_guess(shared, subject_ranking)
         state["group_points"] = int(state.get("group_points") or 0) + scored["earned"]
-        state["game_points"] = int(state.get("game_points") or 0) + scored["misses"]
+        possible = collab_possible_points(state.get("round_results") or []) + (
+            constants.MAX_ROUND_POINTS
+        )
         entry.update(
             {
                 "shared_ranking": shared,
@@ -373,10 +413,11 @@ def resolve_round(session: GetRankedSession, state: dict, players: list[GetRanke
                 "nailed_it": scored["nailed_it"],
                 "distance": scored["distance"],
                 "group_delta": scored["earned"],
-                "game_delta": scored["misses"],
+                "possible": constants.MAX_ROUND_POINTS,
                 "group_points": state["group_points"],
-                "game_points": state["game_points"],
-                "confirmed_player_ids": sorted(shared_confirmed_ids(state)),
+                "possible_points": possible,
+                "grade": collab_grade(state["group_points"], possible),
+                "ranker_player_id": ranker_id_for(state, players),
             }
         )
         _bump_topic_accuracy(_per_card_tally([shared], subject_ranking))
@@ -419,14 +460,14 @@ def end_session(session: GetRankedSession, state: dict, *, reason: str) -> None:
         record_game_result(session, players, state)
     collab = mode == constants.MODE_COLLABORATIVE
     group = int(state.get("group_points") or 0)
-    game = int(state.get("game_points") or 0)
+    possible = collab_possible_points(round_results)
     state["final"] = {
         "mode": mode,
         "rounds": int(session.round_count) if completed else len(round_results),
         "recorded": completed,
         "group_points": group if collab else None,
-        "game_points": game if collab else None,
-        "outcome": collab_outcome(group, game) if collab else "",
+        "possible_points": possible if collab else None,
+        "grade": collab_grade(group, possible) if collab else None,
         "standings": [] if collab else compute_standings(players, round_results),
         "roster": roster_snapshot(players),
     }
@@ -454,8 +495,10 @@ def _advance_once(session: GetRankedSession, state: dict, players: list[GetRanke
     guessers = active_guesser_ids(state, players, session.status)
     if not guessers:
         return False
-    done = shared_confirmed_ids(state) if is_collaborative(session, state) else submitted
-    if not all(pid in done for pid in guessers):
+    if is_collaborative(session, state):
+        if not ranker_confirmed(state):
+            return False
+    elif not all(pid in submitted for pid in guessers):
         return False
     resolve_round(session, state, players)
     return True
@@ -525,7 +568,7 @@ def _history_row(rr: dict) -> dict:
     if rr.get("mode") == constants.MODE_COLLABORATIVE:
         row["matches"] = rr.get("matches", 0)
         row["group_delta"] = rr.get("group_delta", 0)
-        row["game_delta"] = rr.get("game_delta", 0)
+        row["grade"] = rr.get("grade")
     else:
         row["deltas"] = {str(g["player_id"]): g["delta"] for g in rr.get("guesses") or []}
     return row
@@ -554,7 +597,9 @@ def public_state(session: GetRankedSession, players: list[GetRankedPlayer]) -> d
 
     guesser_ids = set(active_guesser_ids(state, players, status)) if in_game else set()
     submitted = submitted_ids(state) if status == Status.RANKING else set()
-    confirmed = shared_confirmed_ids(state) if status == Status.RANKING and collab else set()
+    ranker_id = ranker_id_for(state, players) if collab and in_game else None
+    possible = collab_possible_points(state.get("round_results") or [])
+    group = int(state.get("group_points") or 0)
 
     players_out: dict[str, dict] = {}
     for p in players:
@@ -562,7 +607,6 @@ def public_state(session: GetRankedSession, players: list[GetRankedPlayer]) -> d
         players_out[str(p.id)] = {
             "role": (ROLE_SUBJECT if is_subject else ROLE_GUESSER) if in_game else None,
             "submitted": p.id in submitted,
-            "confirmed": p.id in confirmed,
             "score": int(p.score or 0),
         }
 
@@ -580,6 +624,12 @@ def public_state(session: GetRankedSession, players: list[GetRankedPlayer]) -> d
         "projected_round_count": projected_round_count,
         "cards_per_round": constants.CARDS_PER_ROUND,
         "subject_player_id": subject_id,
+        "ranker_player_id": ranker_id,
+        "ranker_away": bool(
+            ranker_id is not None
+            and status == Status.RANKING
+            and ranker_is_away(state, players, status)
+        ),
         "incoming_subject_player_id": (
             incoming_subject_id(players, subject_id, status)
             if status == Status.REVEAL and not is_final
@@ -597,9 +647,9 @@ def public_state(session: GetRankedSession, players: list[GetRankedPlayer]) -> d
         "waiting_for_subject": guessers_waiting_for_subject(session, state),
         "guesser_ids": sorted(guesser_ids),
         "submitted_player_ids": sorted(submitted),
-        "confirmed_player_ids": sorted(confirmed),
-        "group_points": int(state.get("group_points") or 0) if collab else None,
-        "game_points": int(state.get("game_points") or 0) if collab else None,
+        "group_points": group if collab else None,
+        "possible_points": possible if collab else None,
+        "grade": collab_grade(group, possible) if collab else None,
         "active_player_ids": [p.id for p in active],
         "waiting_for_players": in_game and table_blocked(active, mode),
         "min_active_players": constants.min_active_for_mode(mode),
@@ -625,7 +675,7 @@ def hand_view(
     is_subject = in_game and player.id == state.get("subject_player_id")
     is_guesser = in_game and not is_subject
     has_submitted = ranking_open and player.id in submitted_ids(state)
-    confirmed = ranking_open and collab and player.id in shared_confirmed_ids(state)
+    is_ranker = collab and is_guesser and player.id == base["ranker_player_id"]
     waiting_for_subject = guessers_waiting_for_subject(session, state)
     guesser_blocked = waiting_for_subject and is_guesser
     subject_locked = (
@@ -640,7 +690,9 @@ def hand_view(
         base["cards"] = []
 
     guesser_can_rank = is_guesser and not collab and not guesser_blocked
-    collab_guesser_can_act = ranking_open and collab and is_guesser and not guesser_blocked
+    ranker_can_act = (
+        ranking_open and is_ranker and not guesser_blocked and not ranker_confirmed(state)
+    )
 
     you: dict = {
         "player_id": player.id,
@@ -653,14 +705,22 @@ def hand_view(
             if collab and is_guesser and ranking_open and not guesser_blocked
             else None
         ),
-        "confirmed": confirmed,
+        "is_ranker": is_ranker,
         "waiting_for_subject": guesser_blocked,
         "can_submit_ranking": bool(
             ranking_open and ((is_subject and not subject_locked) or guesser_can_rank)
         ),
-        "can_edit_shared_ranking": bool(collab_guesser_can_act),
-        "can_confirm": bool(collab_guesser_can_act and not confirmed),
-        "can_unconfirm": bool(collab_guesser_can_act and confirmed),
+        "can_edit_shared_ranking": bool(ranker_can_act),
+        "can_confirm": bool(ranker_can_act),
+        "can_assume_ranker": bool(
+            ranking_open
+            and collab
+            and is_guesser
+            and not is_ranker
+            and base["ranker_away"]
+            and not ranker_confirmed(state)
+            and not effective_paused(player, status)
+        ),
         "can_skip_card": bool(ranking_open and is_subject and not state.get("skip_used")),
         "my_downvoted_topic_ids": (
             list((state.get("downvotes") or {}).get(str(player.id)) or []) if in_game else []

@@ -1,5 +1,5 @@
 import { Box, Heading, HStack, SimpleGrid, Stack, Text } from "@chakra-ui/react";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 
 import PondButton from "../PondButton";
@@ -36,7 +36,28 @@ export default function GetRankedLobbyPage() {
   const [error, setError] = useState<string | null>(null);
   const [fatal, setFatal] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [removeArmedId, setRemoveArmedId] = useState<number | null>(null);
   const skipRefetchAtVersionRef = useRef(0);
+
+  useEffect(() => {
+    if (removeArmedId == null) return;
+    const cancel = (event: Event) => {
+      const el = event.target as HTMLElement | null;
+      if (el?.closest?.(`[data-armed-remove="${removeArmedId}"]`)) return;
+      setRemoveArmedId(null);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setRemoveArmedId(null);
+    };
+    document.addEventListener("mousedown", cancel);
+    document.addEventListener("touchstart", cancel);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", cancel);
+      document.removeEventListener("touchstart", cancel);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [removeArmedId]);
 
   useGetRankedSessionSync({
     roomCode,
@@ -235,11 +256,14 @@ export default function GetRankedLobbyPage() {
           {seated !== players.length ? ` · ${seated} playing` : ""}
         </Text>
         <SimpleGrid columns={2} gap="2">
-          {players.map((p) => (
-            <HStack
+          {players.map((p) => {
+            const hostControls = isHost && !ended && !p.is_host;
+            const removeArmed = removeArmedId === p.id;
+            return (
+            <Stack
               key={p.id}
               className={`getranked-seat${p.id === youId ? " getranked-seat--you" : ""}`}
-              gap="2"
+              gap="1.5"
               px="2"
               py="2"
               borderWidth="1px"
@@ -248,35 +272,58 @@ export default function GetRankedLobbyPage() {
               opacity={p.host_paused ? 0.6 : 1}
               minW={0}
             >
-              <GetRankedAvatar player={p} />
-              <Text fontSize={APP_TEXT_SIZES.body} truncate flex="1">
-                {p.display_name}
-                {p.id === youId ? " (you)" : ""}
-              </Text>
-              {p.is_host ? (
-                <Text as="span" aria-label="Room creator">
-                  👑
+              <HStack gap="2" minW={0}>
+                <GetRankedAvatar player={p} />
+                <Text fontSize={APP_TEXT_SIZES.body} truncate flex="1">
+                  {p.display_name}
+                  {p.id === youId ? " (you)" : ""}
                 </Text>
+                {p.is_host ? (
+                  <Text as="span" aria-label="Room creator">
+                    👑
+                  </Text>
+                ) : null}
+              </HStack>
+              {hostControls ? (
+                <HStack gap="1" flexWrap="wrap">
+                  <PondButton
+                    size="xs"
+                    variant="outline"
+                    className="getranked-button-outline"
+                    disabled={busy}
+                    onClick={() =>
+                      void act({
+                        type: "set_player_paused",
+                        target_player_id: p.id,
+                        paused: !p.host_paused,
+                      })
+                    }
+                  >
+                    {p.host_paused ? "Unpause" : "Pause"}
+                  </PondButton>
+                  <PondButton
+                    size="xs"
+                    variant={removeArmed ? "solid" : "outline"}
+                    className={removeArmed ? "getranked-button-danger" : "getranked-button-outline"}
+                    data-armed-remove={p.id}
+                    disabled={busy}
+                    aria-label={removeArmed ? `Confirm remove ${p.display_name}` : `Remove ${p.display_name}`}
+                    onClick={() => {
+                      if (!removeArmed) {
+                        setRemoveArmedId(p.id);
+                        return;
+                      }
+                      setRemoveArmedId(null);
+                      void act({ type: "remove_player", target_player_id: p.id });
+                    }}
+                  >
+                    {removeArmed ? "Confirm" : "Remove"}
+                  </PondButton>
+                </HStack>
               ) : null}
-              {isHost && !p.is_host ? (
-                <PondButton
-                  size="xs"
-                  variant="outline"
-          className="getranked-button-outline"
-                  disabled={busy}
-                  onClick={() =>
-                    void act({
-                      type: "set_player_paused",
-                      target_player_id: p.id,
-                      paused: !p.host_paused,
-                    })
-                  }
-                >
-                  {p.host_paused ? "Unpause" : "Pause"}
-                </PondButton>
-              ) : null}
-            </HStack>
-          ))}
+            </Stack>
+            );
+          })}
           {Array.from({ length: Math.max(0, maxPlayers - players.length) }, (_, i) => (
             <Box
               key={`open-${i}`}

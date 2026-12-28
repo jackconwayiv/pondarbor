@@ -17,11 +17,19 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { Box, HStack, Stack, Text } from "@chakra-ui/react";
-import { useCallback, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+} from "react";
 
-import PondButton from "../PondButton";
 import { APP_TEXT_SIZES } from "../theme/typography";
-import { GetRankedRankBadge, rankSlotStyle } from "./GetRankedBits";
+import { GetRankedRankBadge, RANK_SCALE_GRADIENT } from "./GetRankedBits";
 import {
   PAIR_HIGHLIGHT_MS,
   PAIR_START_MS,
@@ -40,82 +48,143 @@ import type { GetRankedCard } from "./types";
 
 const restrictToVerticalAxis: Modifier = ({ transform }) => ({ ...transform, x: 0 });
 
+const SWIPE_REVEAL_PX = 84;
+const SWIPE_START_PX = 8;
+
+export type RankingFlag = {
+  flagged: ReadonlySet<number>;
+  disabled: boolean;
+  onFlag: (topicId: number) => void;
+};
+
 type RowProps = {
   card: GetRankedCard;
   index: number;
-  count: number;
   disabled: boolean;
-  actions?: ReactNode;
+  flag?: RankingFlag;
+  open: boolean;
+  onOpenChange: (topicId: number | null) => void;
   deal: boolean;
-  onMove: (from: number, to: number) => void;
 };
 
-function SortableRow({ card, index, count, disabled, actions, deal, onMove }: RowProps) {
+type SwipeGesture = {
+  pointerId: number;
+  x: number;
+  y: number;
+  start: number;
+  active: boolean;
+};
+
+function SortableRow({ card, index, disabled, flag, open, onOpenChange, deal }: RowProps) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } =
     useSortable({ id: card.topic_id, disabled });
+  const gestureRef = useRef<SwipeGesture | null>(null);
+  const [dragOffset, setDragOffset] = useState<number | null>(null);
+  const faceRef = useRef<HTMLDivElement>(null);
+  const flagged = !!flag?.flagged.has(card.topic_id);
+  const offset = dragOffset ?? (open ? -SWIPE_REVEAL_PX : 0);
 
-  const slot = rankSlotStyle(index, count);
+  function onPointerDown(event: PointerEvent<HTMLDivElement>) {
+    if (!flag || isDragging || (event.pointerType === "mouse" && event.button !== 0)) return;
+    if ((event.target as HTMLElement).closest("button")) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    gestureRef.current = {
+      pointerId: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      start: open ? -SWIPE_REVEAL_PX : 0,
+      active: false,
+    };
+  }
+
+  function onPointerMove(event: PointerEvent<HTMLDivElement>) {
+    const g = gestureRef.current;
+    if (!g || g.pointerId !== event.pointerId) return;
+    const dx = event.clientX - g.x;
+    const dy = event.clientY - g.y;
+    if (!g.active) {
+      if (Math.abs(dy) > SWIPE_START_PX && Math.abs(dy) >= Math.abs(dx)) {
+        gestureRef.current = null;
+        return;
+      }
+      if (Math.abs(dx) < SWIPE_START_PX || Math.abs(dx) < Math.abs(dy) * 1.3) return;
+      g.active = true;
+    }
+    setDragOffset(Math.max(-SWIPE_REVEAL_PX, Math.min(0, g.start + dx)));
+  }
+
+  function endSwipe(event: PointerEvent<HTMLDivElement>, cancelled: boolean) {
+    const g = gestureRef.current;
+    if (!g || g.pointerId !== event.pointerId) return;
+    gestureRef.current = null;
+    setDragOffset(null);
+    if (!g.active) {
+      if (!cancelled && open) onOpenChange(null);
+      return;
+    }
+    if (cancelled) return;
+    const dx = event.clientX - g.x;
+    const next = g.start === 0 ? dx < -SWIPE_REVEAL_PX / 3 : dx < SWIPE_REVEAL_PX / 3;
+    onOpenChange(next ? card.topic_id : null);
+  }
+
+  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key !== "Escape" || !open) return;
+    event.stopPropagation();
+    faceRef.current?.focus();
+    onOpenChange(null);
+  }
 
   return (
-    <HStack
+    <div
       ref={setNodeRef}
       data-gr-flip={card.topic_id}
-      className={`getranked-slot${isDragging ? " getranked-slot--dragging" : ""}${deal ? " getranked-slot--deal" : ""}`}
+      data-swipe-row={card.topic_id}
+      className={`getranked-swipe-row${isDragging ? " getranked-slot--dragging" : ""}${deal ? " getranked-slot--deal" : ""}`}
       style={
         {
           transform: CSS.Transform.toString(transform),
           transition,
+          zIndex: isDragging ? 1 : undefined,
           "--gr-delay": `${index * 70}ms`,
         } as CSSProperties
       }
-      gap="2"
-      px="2"
-      py="2"
-      minH="3.25rem"
-      bg={slot.bg}
-      borderWidth="1px"
-      borderColor={isDragging ? "lilypad.solid" : slot.border}
-      borderRadius="lg"
-      color="gray.900"
-      boxShadow={isDragging ? "md" : "none"}
-      position="relative"
-      zIndex={isDragging ? 1 : undefined}
+      onKeyDown={onKeyDown}
+      onBlur={(event) => {
+        if (open && event.relatedTarget && !event.currentTarget.contains(event.relatedTarget as Node)) {
+          onOpenChange(null);
+        }
+      }}
     >
-      <GetRankedRankBadge rank={index + 1} count={count} />
-      <Text flex="1" minW={0} fontSize={APP_TEXT_SIZES.body} fontWeight="semibold" lineHeight="short">
-        {card.text}
-      </Text>
-      {actions}
-      {disabled ? null : (
-        <>
-          <Stack gap="0.5">
-            <PondButton
-              size="2xs"
-              variant="ghost"
-              className="getranked-button-ghost"
-              aria-label={`Move ${card.text} up`}
-              disabled={index === 0}
-              onClick={() => onMove(index, index - 1)}
-            >
-              ▲
-            </PondButton>
-            <PondButton
-              size="2xs"
-              variant="ghost"
-              className="getranked-button-ghost"
-              aria-label={`Move ${card.text} down`}
-              disabled={index === count - 1}
-              onClick={() => onMove(index, index + 1)}
-            >
-              ▼
-            </PondButton>
-          </Stack>
+      <HStack
+        ref={faceRef}
+        tabIndex={flag ? -1 : undefined}
+        className={`getranked-slot getranked-card${flag ? " getranked-card--swipeable" : ""}${dragOffset != null ? " getranked-card--swiping" : ""}`}
+        style={{ transform: offset ? `translateX(${offset}px)` : undefined }}
+        gap="2"
+        px="2"
+        py="1.5"
+        minH="2.5rem"
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={(event) => endSwipe(event, false)}
+        onPointerCancel={(event) => endSwipe(event, true)}
+        onLostPointerCapture={(event) => {
+          // Touch starts with implicit capture on a child; taking it over bubbles that child's loss.
+          if (event.target === event.currentTarget) endSwipe(event, true);
+        }}
+      >
+        <GetRankedRankBadge rank={index + 1} />
+        <Text flex="1" minW={0} fontSize={APP_TEXT_SIZES.body} fontWeight="semibold" lineHeight="short">
+          {card.text}
+        </Text>
+        {disabled ? null : (
           <Box
             ref={setActivatorNodeRef}
             as="button"
             aria-label={`Drag ${card.text}`}
             px="2"
-            py="2"
+            py="1"
             fontSize="lg"
             lineHeight="1"
             color="fg.muted"
@@ -128,9 +197,28 @@ function SortableRow({ card, index, count, disabled, actions, deal, onMove }: Ro
           >
             ⠿
           </Box>
-        </>
-      )}
-    </HStack>
+        )}
+      </HStack>
+      {flag ? (
+        <button
+          type="button"
+          className={`getranked-flag${offset < 0 ? " getranked-flag--visible" : ""}${dragOffset != null ? " getranked-flag--swiping" : ""}`}
+          style={{ width: SWIPE_REVEAL_PX, transform: `translateX(${SWIPE_REVEAL_PX + offset}px)` }}
+          aria-label={flagged ? `Flagged ${card.text}` : `Flag ${card.text}`}
+          aria-disabled={flagged || flag.disabled}
+          onFocus={() => onOpenChange(card.topic_id)}
+          onClick={() => {
+            if (flagged || flag.disabled) return;
+            flag.onFlag(card.topic_id);
+            faceRef.current?.focus({ preventScroll: true });
+            onOpenChange(null);
+          }}
+        >
+          <span aria-hidden>⚠️</span>
+          <span>{flagged ? "Flagged" : "Flag"}</span>
+        </button>
+      ) : null}
+    </div>
   );
 }
 
@@ -138,14 +226,15 @@ export default function RankingList({
   cards,
   onReorder,
   disabled = false,
-  renderActions,
+  flag,
   dealKey,
 }: {
   /** Cards in their current best→worst order. */
   cards: GetRankedCard[];
   onReorder?: (ids: number[]) => void;
   disabled?: boolean;
-  renderActions?: (card: GetRankedCard, index: number) => ReactNode;
+  /** Lets players swipe a card left to reveal its flag button. */
+  flag?: RankingFlag;
   /** Changes when a new round is dealt, so the cards settle in again. */
   dealKey?: string;
 }) {
@@ -154,6 +243,7 @@ export default function RankingList({
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
   const ids = cards.map((c) => c.topic_id);
+  const orderKey = `${dealKey ?? ""}|${ids.join(",")}`;
   const locked = disabled || !onReorder;
   const listRef = useRef<HTMLDivElement>(null);
   const draggingRef = useRef(false);
@@ -163,14 +253,33 @@ export default function RankingList({
     dealKeyRef.current = dealKey;
     setDeal(dealKey != null);
   }
+  const [swiped, setSwiped] = useState<{ id: number; orderKey: string } | null>(null);
+  if (swiped && swiped.orderKey !== orderKey) setSwiped(null);
+  const openId = swiped && swiped.orderKey === orderKey ? swiped.id : null;
+  const onOpenChange = useCallback(
+    (id: number | null) => setSwiped(id == null ? null : { id, orderKey }),
+    [orderKey],
+  );
+
+  useEffect(() => {
+    if (openId == null) return;
+    const close = (event: globalThis.PointerEvent) => {
+      const row = (event.target as HTMLElement | null)?.closest?.("[data-swipe-row]");
+      if (row?.getAttribute("data-swipe-row") !== String(openId)) setSwiped(null);
+    };
+    document.addEventListener("pointerdown", close);
+    return () => document.removeEventListener("pointerdown", close);
+  }, [openId]);
+
   const skipFlip = useCallback(
     () => draggingRef.current || !!listRef.current?.querySelector(".getranked-slot--dragging"),
     [],
   );
-  useFlipMotion(listRef, `${dealKey ?? ""}|${ids.join(",")}`, true, skipFlip);
+  useFlipMotion(listRef, orderKey, true, skipFlip);
 
   function move(from: number, to: number) {
     if (locked || to < 0 || to >= ids.length || from === to) return;
+    setSwiped(null);
     onReorder?.(arrayMove(ids, from, to));
   }
 
@@ -184,54 +293,64 @@ export default function RankingList({
   return (
     <Stack gap="1">
       <Text className="getranked-slot-label" fontSize={APP_TEXT_SIZES.helper} color="fg.muted" fontWeight="medium">
-        🙂 1 · Best
+        1 · Best
       </Text>
-      <DndContext
-        key={dealKey}
-        sensors={sensors}
-        collisionDetection={closestCenter}
-        modifiers={[restrictToVerticalAxis]}
-        onDragStart={() => {
-          draggingRef.current = true;
-          setDeal(false);
-        }}
-        onDragCancel={() => {
-          draggingRef.current = false;
-        }}
-        onDragEnd={handleDragEnd}
-      >
-        <SortableContext items={ids} strategy={verticalListSortingStrategy}>
-          <Stack
-            ref={listRef}
-            gap="2"
-            onAnimationEnd={(event) => {
-              const rows = listRef.current?.querySelectorAll(".getranked-slot--deal");
-              if (
-                event.animationName === "getranked-deal" &&
-                rows &&
-                event.target === rows[rows.length - 1]
-              ) {
-                setDeal(false);
-              }
-            }}
-          >
-            {cards.map((card, index) => (
-              <SortableRow
-                key={card.topic_id}
-                card={card}
-                index={index}
-                count={cards.length}
-                disabled={locked}
-                actions={renderActions?.(card, index)}
-                deal={deal}
-                onMove={move}
-              />
-            ))}
-          </Stack>
-        </SortableContext>
-      </DndContext>
+      <div className="getranked-ranking">
+        <div
+          className="getranked-scale"
+          aria-hidden
+          style={{ backgroundImage: RANK_SCALE_GRADIENT, "--gr-scale-steps": cards.length } as CSSProperties}
+        />
+        <DndContext
+          key={dealKey}
+          sensors={sensors}
+          collisionDetection={closestCenter}
+          modifiers={[restrictToVerticalAxis]}
+          onDragStart={() => {
+            draggingRef.current = true;
+            setSwiped(null);
+            setDeal(false);
+          }}
+          onDragCancel={() => {
+            draggingRef.current = false;
+          }}
+          onDragEnd={handleDragEnd}
+        >
+          <SortableContext items={ids} strategy={verticalListSortingStrategy}>
+            <Stack
+              ref={listRef}
+              gap="1.5"
+              flex="1"
+              minW={0}
+              onAnimationEnd={(event) => {
+                const rows = listRef.current?.querySelectorAll(".getranked-slot--deal");
+                if (
+                  event.animationName === "getranked-deal" &&
+                  rows &&
+                  event.target === rows[rows.length - 1]
+                ) {
+                  setDeal(false);
+                }
+              }}
+            >
+              {cards.map((card, index) => (
+                <SortableRow
+                  key={card.topic_id}
+                  card={card}
+                  index={index}
+                  disabled={locked}
+                  flag={flag}
+                  open={openId === card.topic_id}
+                  onOpenChange={onOpenChange}
+                  deal={deal}
+                />
+              ))}
+            </Stack>
+          </SortableContext>
+        </DndContext>
+      </div>
       <Text className="getranked-slot-label" fontSize={APP_TEXT_SIZES.helper} color="fg.muted" fontWeight="medium">
-        ☹️ {cards.length} · Worst
+        {cards.length} · Worst
       </Text>
     </Stack>
   );
@@ -356,7 +475,7 @@ export function RankedReadout({
           position="relative"
           data-tone={shownTone}
         >
-          <GetRankedRankBadge rank={index + 1} count={cards.length} neutral />
+          <GetRankedRankBadge rank={index + 1} neutral />
           <Stack gap="0" flex="1" minW={0}>
             <Text fontSize={APP_TEXT_SIZES.body} fontWeight="semibold">
               {card.text}

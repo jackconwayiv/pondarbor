@@ -66,7 +66,7 @@ class GetRankedTopicAdmin(admin.ModelAdmin):
 
 @admin.register(GetRankedGameResult)
 class GetRankedGameResultAdmin(admin.ModelAdmin):
-    list_display = ("id", "session", "mode", "group_points", "game_points", "outcome", "rounds")
+    list_display = ("id", "session", "mode", "group_points", "possible_points", "outcome", "rounds")
     list_filter = ("mode", "outcome")
     raw_id_fields = ("session",)
 

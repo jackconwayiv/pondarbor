@@ -17,8 +17,6 @@ from getranked.models import (
 
 COUNTER_FIELDS = (
     "games_completed",
-    "collaborative_wins",
-    "collaborative_ties",
     "competitive_wins",
     "h2h_wins",
     "points_scored",
@@ -58,12 +56,15 @@ def roster_snapshot(players: list[GetRankedPlayer]) -> list[dict]:
     ]
 
 
-def collab_outcome(group_points: int, game_points: int) -> str:
-    if group_points > game_points:
-        return constants.OUTCOME_WIN
-    if group_points == game_points:
-        return constants.OUTCOME_TIE
-    return constants.OUTCOME_LOSS
+def collab_grade(earned: int, possible: int) -> float | None:
+    """Cumulative collaborative grade as a percentage with one decimal place."""
+    if possible <= 0:
+        return None
+    return round(earned * 100 / possible, 1)
+
+
+def collab_possible_points(round_results: list[dict]) -> int:
+    return sum(int(rr.get("possible") or constants.MAX_ROUND_POINTS) for rr in round_results)
 
 
 # ---------------------------------------------------------------------------
@@ -179,12 +180,10 @@ def record_game_result(
 
     if mode == constants.MODE_COLLABORATIVE:
         group = int(state.get("group_points") or 0)
-        game = int(state.get("game_points") or 0)
-        outcome = collab_outcome(group, game)
+        possible = collab_possible_points(round_results)
         standings: list[dict] = []
     else:
-        group = game = 0
-        outcome = ""
+        group = possible = 0
         standings = compute_standings(players, round_results)
 
     result, _ = GetRankedGameResult.objects.update_or_create(
@@ -192,8 +191,9 @@ def record_game_result(
         defaults={
             "mode": mode,
             "group_points": group,
-            "game_points": game,
-            "outcome": outcome,
+            "possible_points": possible,
+            "game_points": 0,
+            "outcome": "",
             "scores_snapshot": standings,
             "roster": roster,
             "rounds": rounds,
@@ -211,20 +211,13 @@ def record_game_result(
                 mode=mode,
                 rank=None,
                 score=group,
-                is_winner=outcome == constants.OUTCOME_WIN,
-                collab_outcome=outcome,
+                is_winner=False,
                 rounds=rounds,
             )
             for p in players
         ]
         for p in players:
-            bump_user_stats(
-                p.user_id,
-                games_completed=1,
-                collaborative_wins=1 if outcome == constants.OUTCOME_WIN else 0,
-                collaborative_ties=1 if outcome == constants.OUTCOME_TIE else 0,
-                points_scored=group,
-            )
+            bump_user_stats(p.user_id, games_completed=1, points_scored=group)
     else:
         by_id = {p.id: p for p in players}
         win_field = "h2h_wins" if mode == constants.MODE_HEAD_TO_HEAD else "competitive_wins"
@@ -276,15 +269,28 @@ def mark_getranked_completion_for_session_users(session_id: int) -> None:
 # ---------------------------------------------------------------------------
 
 
+def _collab_grades_for_user(user_id: int) -> list[float]:
+    rows = GetRankedGameResult.objects.filter(
+        mode=constants.MODE_COLLABORATIVE,
+        possible_points__gt=0,
+        session__placements__user_id=user_id,
+    ).values_list("group_points", "possible_points")
+    return [earned * 100 / possible for earned, possible in rows]
+
+
 def full_lifetime_stats_for_user(user_id: int) -> dict:
     row = GetRankedUserStats.objects.filter(user_id=user_id).first()
-    return {f: int(getattr(row, f)) if row else 0 for f in COUNTER_FIELDS}
+    stats: dict = {f: int(getattr(row, f)) if row else 0 for f in COUNTER_FIELDS}
+    grades = _collab_grades_for_user(user_id)
+    stats["best_collaborative_grade"] = round(max(grades), 1) if grades else None
+    stats["average_collaborative_grade"] = (
+        round(sum(grades) / len(grades), 1) if grades else None
+    )
+    return stats
 
 
 def lifetime_stats_for_user(user_id: int) -> dict:
     """Ended-screen flex: headline lifetime numbers."""
     full = full_lifetime_stats_for_user(user_id)
-    full["total_wins"] = (
-        full["collaborative_wins"] + full["competitive_wins"] + full["h2h_wins"]
-    )
+    full["total_wins"] = full["competitive_wins"] + full["h2h_wins"]
     return full

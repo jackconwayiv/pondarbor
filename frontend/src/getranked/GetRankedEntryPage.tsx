@@ -30,7 +30,7 @@ import GetRankedLifetimeStatsPanel from "./GetRankedLifetimeStatsPanel";
 import GetRankedProposePanel from "./GetRankedProposePanel";
 import {
   MODE_LABELS,
-  collabOutcomeLabel,
+  formatGrade,
   sanitizeDisplayNameInput,
   sanitizeRoomCodeInput,
 } from "./getrankedUi";
@@ -72,7 +72,7 @@ function resultSummary(row: GetRankedMySessionRow): string {
   const res = row.result;
   if (!res) return "";
   if (res.mode === "collaborative") {
-    return `${collabOutcomeLabel(res.outcome)} ${res.group_points}–${res.game_points}`;
+    return res.grade != null ? `Grade: ${formatGrade(res.grade)}` : "";
   }
   return res.winner_names.length ? `Winner: ${res.winner_names.join(", ")}` : "Dead heat";
 }
@@ -379,8 +379,8 @@ export default function GetRankedEntryPage() {
                     <Text fontSize={APP_TEXT_SIZES.body} lineHeight="tall">
                       A how-well-do-you-know-me ranking party game for 3–8 phones (or 2 in
                       Head-to-Head). Each round the Subject secretly ranks five topics from best to
-                      worst; everyone else tries to match their order. Play together against the
-                      game, or compete for the top spot.
+                      worst; everyone else tries to match their order. Play together for a group
+                      grade, or compete for the top spot.
                     </Text>
                   </Stack>
                   {isStaff ? (

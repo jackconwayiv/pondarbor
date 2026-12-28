@@ -1,6 +1,5 @@
 import type {
   GetRankedCard,
-  GetRankedCollabOutcome,
   GetRankedDecidedBy,
   GetRankedMode,
   GetRankedPlayer,
@@ -33,24 +32,22 @@ export const MODE_LABELS: Record<GetRankedMode, string> = {
 
 export const MODE_BLURBS: Record<GetRankedMode, string> = {
   collaborative:
-    "Guessers build one shared ranking together after the Subject locks in. The group scores 1 point per card in the right spot and the length of each correct run of 2 or more cards. Each card in the wrong position scores 1 point for the game.",
+    "The group ranks together. Each round the player after the Subject is the Ranker and moves the cards. The group earns a percentage grade from its total points out of the points possible.",
   competitive:
     "Every guesser ranks privately after the Subject locks in. +1 per card in the right spot, and each correct run of 2 or more cards adds its length. Highest total wins.",
   head_to_head:
     "Two players take turns as the Subject, 3 times each (6 rounds). +1 per card in the right spot, and each correct run of 2 or more cards adds its length.",
 };
 
-export function collabOutcomeLabel(outcome: GetRankedCollabOutcome | "" | null | undefined): string {
-  switch (outcome) {
-    case "win":
-      return "The group wins!";
-    case "tie":
-      return "It's a tie with the game.";
-    case "loss":
-      return "The game wins this time.";
-    default:
-      return "";
-  }
+export const MAX_ROUND_POINTS = 10;
+
+export const FLAG_HINT = "Swipe a card left to flag it for review. The card stays in this round.";
+
+/** Collaborative grade with at most one decimal place, such as 82% or 89.5%. */
+export function formatGrade(grade: number | null | undefined): string {
+  if (grade == null) return "—";
+  const rounded = Math.round(grade * 10) / 10;
+  return `${Number.isInteger(rounded) ? rounded : rounded.toFixed(1)}%`;
 }
 
 export function decidedByLabel(decidedBy: GetRankedDecidedBy): string {
@@ -119,7 +116,8 @@ export const RULES_HELP = [
   "Guessers try to match the Subject's order. Drag cards to reorder.",
   "In games with more than 2 players, the Subject locks in their ranking before the guessers rank.",
   "Each card in the same slot scores 1 point. Each run of 2 or more cards that are next to each other in the guess and next to each other, in the same order, in the Subject's ranking adds points equal to the length of that run. A guess can earn up to 10 points. There are no negative points.",
+  "In collaborative mode, the player after the Subject is the Ranker. Only the Ranker moves the group's cards and confirms them. The group's grade is its total points out of the total points possible.",
   "On the reveal, green cards are in the exact position, yellow cards are in the wrong position but part of a correct run, and red cards are wrong.",
   "A guess with all 5 cards in the exact position earns Nailed It!",
-  "Anyone can flag a topic with ⚠️ for review. Flagging does not remove the card from the round.",
+  "Anyone can swipe a card left to flag it for review. Flagging does not remove the card from the round.",
 ].join("\n");

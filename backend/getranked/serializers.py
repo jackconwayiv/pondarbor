@@ -65,11 +65,12 @@ ACTION_TYPES = [
     "submit_ranking",
     "update_shared_ranking",
     "confirm_shared_ranking",
-    "unconfirm_shared_ranking",
+    "assume_ranker",
     "skip_card",
     "downvote_card",
     "next_round",
     "set_player_paused",
+    "remove_player",
     "leave_game",
 ]
 

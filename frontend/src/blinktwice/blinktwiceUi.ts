@@ -23,6 +23,25 @@ export function sanitizeDisplayNameInput(raw: string): string {
   return raw.replace(/[^A-Za-z0-9 ]/g, "").slice(0, 12);
 }
 
+/** A profile name that can become a seat without editing. */
+export function usableSeatName(raw: string): string | null {
+  const trimmed = raw.trim();
+  return /^[A-Za-z0-9 ]{1,12}$/.test(trimmed) ? trimmed : null;
+}
+
+export function isCasualSession(session: {
+  is_exhibition?: boolean;
+  is_casual?: boolean;
+  state?: { is_exhibition?: boolean; is_casual?: boolean };
+}): boolean {
+  return !!(
+    session.is_casual ||
+    session.is_exhibition ||
+    session.state?.is_casual ||
+    session.state?.is_exhibition
+  );
+}
+
 export function sanitizeRoomCodeInput(raw: string): string {
   return raw.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 4);
 }

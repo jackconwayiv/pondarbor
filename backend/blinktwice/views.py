@@ -175,9 +175,11 @@ def _session_payload(
     session: BlinkTwiceSession,
     players: list[BlinkTwicePlayer],
     player: BlinkTwicePlayer | None = None,
+    *,
+    for_tv: bool = False,
 ) -> dict:
     payload = BlinkTwiceSessionPublicSerializer(
-        session, context={"players_ordered": players}
+        session, context={"players_ordered": players, "for_tv": for_tv}
     ).data
     if player is not None:
         payload["state"] = hand_view(session, players, player)
@@ -203,14 +205,15 @@ def health(request):
 @api_view(["POST"])
 @permission_classes([IsAuthenticated, IsApprovedUser])
 def create_session(request):
-    """Create a room; the creator also takes the first seat. host_secret/player_secret returned once."""
+    """Create a room. Phone host also takes the first seat. TV create does not seat the owner."""
     from users.models import Profile
 
     serializer = CreateSessionSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
     data = serializer.validated_data
+    tv_hosted = bool(data.get("tv_hosted"))
     display_name = data.get("display_name") or ""
-    if not display_name:
+    if not tv_hosted and not display_name:
         profile = Profile.objects.filter(user_id=request.user.id).first()
         raw = (getattr(profile, "display_name", "") or "") or (request.user.first_name or "")
         display_name = display_name_from_profile(raw)
@@ -223,22 +226,28 @@ def create_session(request):
             round_count=data.get("round_count", constants.DEFAULT_ROUND_COUNT),
             tiles_per_round=data.get("tiles_per_round", constants.DEFAULT_TILES_PER_ROUND),
             is_exhibition=bool(data.get("is_exhibition", False)),
+            tv_hosted=tv_hosted,
         )
-        player = BlinkTwicePlayer.objects.create(
-            session=session,
-            user=request.user,
-            display_name=display_name,
-            avatar_emoji=_pick_avatar_emoji([]),
-            seat_order=0,
-        )
-        session.state = {"host_player_id": player.id}
+        player = None
+        if not tv_hosted:
+            player = BlinkTwicePlayer.objects.create(
+                session=session,
+                user=request.user,
+                display_name=display_name,
+                avatar_emoji=_pick_avatar_emoji([]),
+                seat_order=0,
+            )
+        session.state = {
+            "host_player_id": player.id if player is not None else None,
+            "tv_hosted": tv_hosted,
+        }
         session.save(update_fields=["state", "updated_at"])
 
-    players = [player]
+    players = [player] if player is not None else []
     body = _session_payload(session, players, player)
     body["host_secret"] = str(session.host_secret)
-    body["player_secret"] = str(player.player_secret)
-    body["player"] = _player_payload(session, player)
+    body["player_secret"] = str(player.player_secret) if player is not None else None
+    body["player"] = _player_payload(session, player) if player is not None else None
     return Response(body, status=status.HTTP_201_CREATED)
 
 
@@ -258,6 +267,7 @@ def resume_host_session(request, code: str):
             "host_secret": str(session.host_secret),
             "player_secret": str(seat.player_secret) if seat else None,
             "status": session.status,
+            "tv_hosted": bool(session.tv_hosted),
         }
     )
 
@@ -288,6 +298,8 @@ def _serialize_my_session_row(session: BlinkTwiceSession, user_id: int) -> dict:
         "winner_display_name": winner_display_name,
         "you_won": you_won,
         "player_secret": str(mine.player_secret) if mine else None,
+        "tv_hosted": bool(session.tv_hosted),
+        "tv_connected": int(session.tv_connection_count or 0) > 0,
     }
 
 
@@ -355,19 +367,46 @@ def join_session(request, code: str):
             )
         except IntegrityError:
             return _bad("You already have a seat in this room.")
-        session.state_version = F("state_version") + 1
-        session.save(update_fields=["state_version", "updated_at"])
+        state = dict(session.state or {})
+        if user is not None and session.owner_id == user.id and not state.get("host_player_id"):
+            state["host_player_id"] = player.id
+            session.state = state
+            session.state_version = F("state_version") + 1
+            session.save(update_fields=["state", "state_version", "updated_at"])
+        else:
+            session.state_version = F("state_version") + 1
+            session.save(update_fields=["state_version", "updated_at"])
         session.refresh_from_db()
     notify_blinktwice_session(session.short_code, state_version=session.state_version)
-    return Response(
-        {
-            "player": _player_payload(session, player),
-            "player_secret": str(player.player_secret),
-            "session_code": session.short_code,
-            "state_version": session.state_version,
-        },
-        status=status.HTTP_201_CREATED,
-    )
+    body = {
+        "player": _player_payload(session, player),
+        "player_secret": str(player.player_secret),
+        "session_code": session.short_code,
+        "state_version": session.state_version,
+    }
+    if user is not None and session.owner_id == user.id:
+        body["host_secret"] = str(session.host_secret)
+    return Response(body, status=status.HTTP_201_CREATED)
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def rejoin_session(request, code: str):
+    """Return the signed-in player's existing seat after a disconnect or lost tab token."""
+    session = _load_session(code)
+    seat = BlinkTwicePlayer.objects.filter(session_id=session.id, user_id=request.user.id).first()
+    if seat is None:
+        return _bad("You do not have a seat in this room.", status.HTTP_404_NOT_FOUND)
+    body = {
+        "player": _player_payload(session, seat),
+        "player_secret": str(seat.player_secret),
+        "session_code": session.short_code,
+        "status": session.status,
+        "state_version": session.state_version,
+    }
+    if session.owner_id == request.user.id:
+        body["host_secret"] = str(session.host_secret)
+    return Response(body)
 
 
 @api_view(["GET"])
@@ -375,10 +414,13 @@ def join_session(request, code: str):
 def session_state(request, code: str):
     session = _load_session(code)
     advance_results_if_due(session)
-    not_modified = _version_not_modified_response(session, request)
-    if not_modified is not None:
-        return not_modified
-    resp = Response(_session_payload(session, ordered_players(session)))
+    for_tv = str(request.GET.get("view") or "").strip().lower() == "tv"
+    # TV payloads differ from phone public state at the same version (current reader note).
+    if not for_tv:
+        not_modified = _version_not_modified_response(session, request)
+        if not_modified is not None:
+            return not_modified
+    resp = Response(_session_payload(session, ordered_players(session), for_tv=for_tv))
     resp["ETag"] = f'"{session.state_version}"'
     return resp
 
@@ -427,13 +469,7 @@ def _act_update_settings(session, state, data, **_):
     if "tiles_per_round" in data:
         session.tiles_per_round = int(data["tiles_per_round"])
     if "is_exhibition" in data:
-        want = bool(data["is_exhibition"])
-        if want and len(ordered_players(session)) > constants.MAX_EXHIBITION_PLAYERS:
-            return _bad(
-                f"Exhibition mode is for {constants.MAX_EXHIBITION_PLAYERS} players. "
-                "Ask extra guests to leave first."
-            )
-        session.is_exhibition = want
+        session.is_exhibition = bool(data["is_exhibition"])
     return None
 
 
@@ -442,13 +478,9 @@ def _act_start_game(session, state, players, **_):
         return _bad("Game already started.")
     seated = [p for p in players if not p.host_paused]
     needed = min_active_needed(session)
-    if session.is_exhibition:
-        if len(seated) != constants.MAX_EXHIBITION_PLAYERS:
-            return _bad(
-                f"Exhibition mode needs exactly {constants.MAX_EXHIBITION_PLAYERS} players."
-            )
-    elif len(seated) < needed:
-        return _bad(f"At least {needed} players are required.")
+    if len(seated) < needed:
+        mode = "Casual" if session.is_exhibition else "Competitive"
+        return _bad(f"{mode} Mode needs at least {needed} players.")
     if not has_drawable_prompt(session):
         return _bad("No prompts are available. Ask a staff member to add some.")
     start_game(session, players)
@@ -538,8 +570,6 @@ def _act_submit_note(session, state, actor, **_):
 def _act_pass_reading(session, state, actor, **_):
     if session.status != Status.READING:
         return _bad("Nobody is reading right now.")
-    if state.get("exhibition_reveal"):
-        return _bad("Reading is finished. Continue when you have seen both notes.")
     rid = state.get("reading_player_id")
     if rid is None or int(rid) != actor.id:
         return _bad("It is not your turn to read.", 403)
@@ -548,18 +578,13 @@ def _act_pass_reading(session, state, actor, **_):
 
 
 def _act_continue_exhibition(session, state, actor, **_):
-    if not session.is_exhibition or session.status != Status.READING or not state.get("exhibition_reveal"):
-        return _bad("There is nothing to continue right now.")
-    continued = [int(v) for v in state.get("exhibition_continued") or []]
-    if actor.id not in continued:
-        continued.append(actor.id)
-    state["exhibition_continued"] = continued
-    return None
+    del session, state, actor
+    return _bad("There is nothing to continue right now.")
 
 
 def _act_submit_ranking(session, state, players, actor, data, **_):
     if session.is_exhibition:
-        return _bad("Exhibition mode has no ranking.")
+        return _bad("Casual Mode has no ranking.")
     if session.status != Status.RANKING:
         return _bad("Ranking is not open.")
     places = data.get("places")

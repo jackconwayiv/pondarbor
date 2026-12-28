@@ -49,8 +49,9 @@ export type BlinkTwiceLastRound = {
   points: Record<string, number>;
   podium_player_ids: number[];
   boards: Record<string, BlinkTwiceBoardTile[]>;
-  /** True when the round ended without ranking (exhibition mode). */
+  /** True when the round ended without ranking (Casual Mode). */
   exhibition?: boolean;
+  casual?: boolean;
 };
 
 export type BlinkTwiceFinalScore = {
@@ -114,11 +115,15 @@ export type BlinkTwiceGameState = {
   waiting_for_players: boolean;
   reading_player_id: number | null;
   rank_places: number;
-  /** Two-player practice: no ranking, scores, or lifetime/achievements. */
+  /** Casual Mode: no ranking, scores, or lifetime/achievements. Stored as is_exhibition. */
   is_exhibition?: boolean;
-  /** Exhibition only: both notes are shown until both players continue. */
+  is_casual?: boolean;
   exhibition_reveal?: boolean;
   exhibition_continued?: number[];
+  /** TV view only: the current reader's note while they are reading. */
+  reading_board?: { player_id: number; board: BlinkTwiceBoardTile[] } | null;
+  tv_hosted?: boolean;
+  tv_connected?: boolean;
   players: Record<string, BlinkTwicePublicPlayerState>;
   last_round: BlinkTwiceLastRound | null;
   final_scores: BlinkTwiceFinalScore[];
@@ -147,8 +152,11 @@ export type BlinkTwiceSessionState = {
   round_count: number;
   tiles_per_round: number;
   current_round: number;
-  /** Host-set 2-player practice mode. */
+  /** Casual Mode (unscored). Competitive Mode is the scored game. */
   is_exhibition?: boolean;
+  is_casual?: boolean;
+  tv_hosted?: boolean;
+  tv_connected?: boolean;
   ended_reason: string;
   min_players: number;
   max_players: number;
@@ -160,8 +168,8 @@ export type BlinkTwiceSessionState = {
 
 export type BlinkTwiceCreateResponse = BlinkTwiceSessionState & {
   host_secret: string;
-  player_secret: string;
-  player: BlinkTwicePlayer;
+  player_secret: string | null;
+  player: BlinkTwicePlayer | null;
 };
 
 export type BlinkTwiceJoinResponse = {
@@ -169,6 +177,8 @@ export type BlinkTwiceJoinResponse = {
   player_secret: string;
   session_code: string;
   state_version: number;
+  status?: BlinkTwiceStatus;
+  host_secret?: string;
 };
 
 export type BlinkTwiceResumeHostResponse = {
@@ -176,6 +186,7 @@ export type BlinkTwiceResumeHostResponse = {
   host_secret: string;
   player_secret: string | null;
   status: BlinkTwiceStatus;
+  tv_hosted?: boolean;
 };
 
 export type BlinkTwiceMySessionRow = {
@@ -190,6 +201,8 @@ export type BlinkTwiceMySessionRow = {
   winner_display_name: string | null;
   you_won: boolean;
   player_secret: string | null;
+  tv_hosted?: boolean;
+  tv_connected?: boolean;
 };
 
 export type BlinkTwiceMySessionsResponse = {

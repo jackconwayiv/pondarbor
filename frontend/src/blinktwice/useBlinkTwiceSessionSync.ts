@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, type MutableRefObject } from "react";
 
-import { fetchBlinkTwiceHand } from "./api";
+import { fetchBlinkTwiceHand, fetchBlinkTwiceSession } from "./api";
 import { blinktwiceSessionWsUrl } from "./blinktwiceWs";
 import { connectBlinkTwiceWebSocket } from "./blinktwiceWsClient";
 import type { BlinkTwiceSessionState } from "./types";
@@ -13,22 +13,24 @@ function useSinceParam(): boolean {
 export type UseBlinkTwiceSessionSyncOptions = {
   roomCode: string;
   playerToken: string | null;
+  mode?: "hand" | "tv";
   enabled?: boolean;
   onState: (state: BlinkTwiceSessionState) => void;
   onError?: (error: unknown) => void;
-  /** WebSocket open/closed; an open socket is what keeps this seat un-paused in-game. */
+  /** WebSocket open/closed; an open player socket is what keeps this seat un-paused in-game. */
   onConnectionChange?: (connected: boolean) => void;
   /** After a successful POST, set to the response state_version to skip a redundant refetch. */
   skipRefetchAtVersionRef?: MutableRefObject<number>;
 };
 
-/** Phone hand sync: HTTP hand fetch, refetched on every WebSocket version nudge. */
+/** Phone hand sync or TV public sync: HTTP fetch, refetched on every WebSocket version nudge. */
 export function useBlinkTwiceSessionSync(options: UseBlinkTwiceSessionSyncOptions): {
   refetch: () => Promise<void>;
 } {
   const {
     roomCode,
     playerToken,
+    mode = "hand",
     enabled = true,
     onState,
     onError,
@@ -47,13 +49,17 @@ export function useBlinkTwiceSessionSync(options: UseBlinkTwiceSessionSyncOption
   onConnectionChangeRef.current = onConnectionChange;
 
   const doRefetch = useCallback(async () => {
-    if (!playerToken) return;
+    if (mode === "hand" && !playerToken) return;
     try {
-      const next = await fetchBlinkTwiceHand(
-        roomCode,
-        playerToken,
-        useSince ? lastVersionRef.current : undefined,
-      );
+      const since = useSince ? lastVersionRef.current : undefined;
+      const next =
+        mode === "tv"
+          ? await fetchBlinkTwiceSession(roomCode, undefined, { view: "tv" })
+          : await fetchBlinkTwiceHand(
+              roomCode,
+              playerToken as string,
+              since,
+            );
       if (!next) return;
       const skipAt = skipRefetchAtVersionRef?.current ?? 0;
       if (next.state_version <= lastVersionRef.current) return;
@@ -63,19 +69,20 @@ export function useBlinkTwiceSessionSync(options: UseBlinkTwiceSessionSyncOption
     } catch (e) {
       onErrorRef.current?.(e);
     }
-  }, [playerToken, roomCode, skipRefetchAtVersionRef, useSince]);
+  }, [mode, playerToken, roomCode, skipRefetchAtVersionRef, useSince]);
 
   useEffect(() => {
     lastVersionRef.current = 0;
-  }, [roomCode, playerToken]);
+  }, [roomCode, playerToken, mode]);
 
   useEffect(() => {
-    if (!enabled || roomCode.length !== 4 || !playerToken) return;
+    if (!enabled || roomCode.length !== 4) return;
+    if (mode === "hand" && !playerToken) return;
 
     void doRefetch();
 
     const disconnect = connectBlinkTwiceWebSocket({
-      getUrl: async () => blinktwiceSessionWsUrl(roomCode, playerToken),
+      getUrl: async () => blinktwiceSessionWsUrl(roomCode, mode === "tv" ? null : playerToken),
       onOpen: () => onConnectionChangeRef.current?.(true),
       onClose: () => onConnectionChangeRef.current?.(false),
       onMessage: (msg) => {
@@ -99,7 +106,7 @@ export function useBlinkTwiceSessionSync(options: UseBlinkTwiceSessionSyncOption
       disconnect();
       onConnectionChangeRef.current?.(false);
     };
-  }, [doRefetch, enabled, playerToken, roomCode, skipRefetchAtVersionRef]);
+  }, [doRefetch, enabled, mode, playerToken, roomCode, skipRefetchAtVersionRef]);
 
   return { refetch: doRefetch };
 }

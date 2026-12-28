@@ -1,16 +1,15 @@
-import { Box, Checkbox, Heading, HStack, SimpleGrid, Stack, Text } from "@chakra-ui/react";
-import { useMemo, useRef, useState } from "react";
+import { Box, Heading, HStack, RadioGroup, SimpleGrid, Stack, Text } from "@chakra-ui/react";
+import { useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 
 import PondButton from "../PondButton";
 import PondNativeSelect from "../components/PondNativeSelect";
+import { useIsMobile } from "../responsive";
 import { APP_TEXT_SIZES } from "../theme/typography";
 import {
   BlinkTwiceRoomNotFoundError,
   BlinkTwiceSeatNotFoundError,
   clearPlayerToken,
-  loadHostToken,
-  loadPlayerToken,
   postBlinkTwiceAction,
 } from "./api";
 import {
@@ -20,8 +19,9 @@ import {
   BlinkTwiceRoomCode,
   BlinkTwiceShell,
 } from "./BlinkTwiceBits";
-import { ROUNDS_MAX, ROUNDS_MIN, TILES_MAX, TILES_MIN } from "./blinktwiceUi";
+import { ROUNDS_MAX, ROUNDS_MIN, TILES_MAX, TILES_MIN, isCasualSession } from "./blinktwiceUi";
 import type { BlinkTwiceAction, BlinkTwiceSessionState } from "./types";
+import { useBlinkTwiceSeatTokens } from "./useBlinkTwiceSeatTokens";
 import { useBlinkTwiceSessionSync } from "./useBlinkTwiceSessionSync";
 
 const ROUND_OPTIONS = Array.from({ length: ROUNDS_MAX - ROUNDS_MIN + 1 }, (_, i) => ROUNDS_MIN + i);
@@ -36,15 +36,15 @@ export default function BlinkTwiceLobbyPage() {
   const navigate = useNavigate();
   const { code = "" } = useParams();
   const roomCode = code.toUpperCase();
-  const playerToken = useMemo(() => loadPlayerToken(roomCode), [roomCode]);
-  const hostToken = useMemo(() => loadHostToken(roomCode), [roomCode]);
+  const { playerToken, hostToken, reclaiming, reclaimSeat } = useBlinkTwiceSeatTokens(roomCode);
   const [session, setSession] = useState<BlinkTwiceSessionState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [fatal, setFatal] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const skipRefetchAtVersionRef = useRef(0);
+  const isMobile = useIsMobile();
 
-  useBlinkTwiceSessionSync({
+  const { refetch } = useBlinkTwiceSessionSync({
     roomCode,
     playerToken,
     skipRefetchAtVersionRef,
@@ -55,12 +55,23 @@ export default function BlinkTwiceLobbyPage() {
       }
     },
     onError: (e) => {
-      if (e instanceof BlinkTwiceSeatNotFoundError || e instanceof BlinkTwiceRoomNotFoundError) {
-        clearPlayerToken(roomCode);
+      if (e instanceof BlinkTwiceRoomNotFoundError) {
         setFatal(e.message);
-      } else {
-        setError(e instanceof Error ? e.message : "Could not load the room.");
+        return;
       }
+      if (e instanceof BlinkTwiceSeatNotFoundError) {
+        clearPlayerToken(roomCode);
+        void reclaimSeat().then((secret) => {
+          if (secret) {
+            setFatal(null);
+            if (secret === playerToken) void refetch();
+            return;
+          }
+          setFatal(e.message);
+        });
+        return;
+      }
+      setError(e instanceof Error ? e.message : "Could not load the room.");
     },
   });
 
@@ -93,6 +104,16 @@ export default function BlinkTwiceLobbyPage() {
     }
   }
 
+  if (reclaiming) {
+    return (
+      <BlinkTwiceShell>
+        <BlinkTwiceCard>
+          <Text fontSize={APP_TEXT_SIZES.body}>Looking for your seat…</Text>
+        </BlinkTwiceCard>
+      </BlinkTwiceShell>
+    );
+  }
+
   if (!playerToken || fatal) {
     return (
       <BlinkTwiceShell>
@@ -101,8 +122,13 @@ export default function BlinkTwiceLobbyPage() {
             <Heading size="md">👀 Room {roomCode}</Heading>
             <Text fontSize={APP_TEXT_SIZES.body}>
               {fatal ??
-                "This device doesn't have a seat in this room. Join with the room code or resume from My games."}
+                "This device doesn't have a seat in this room. Join with the room code, sign in if you already have a seat, or resume from My games."}
             </Text>
+            {!isMobile && !fatal && session && session.status !== "ended" && !session.tv_connected ? (
+              <PondButton alignSelf="flex-start" onClick={() => navigate(`/blinktwice/tv/${roomCode}`)}>
+                Open TV scoreboard
+              </PondButton>
+            ) : null}
             <PondButton alignSelf="flex-start" onClick={() => navigate("/blinktwice")}>
               Back to Blink Twice
             </PondButton>
@@ -115,14 +141,11 @@ export default function BlinkTwiceLobbyPage() {
   const players = session?.players ?? [];
   const youId = session?.state.you?.player_id ?? null;
   const isHost = !!hostToken;
-  const exhibition = !!session?.is_exhibition;
-  const maxPlayers = session?.max_players ?? (exhibition ? 2 : 8);
-  const minPlayers = session?.min_players ?? (exhibition ? 2 : 3);
+  const casual = session ? isCasualSession(session) : false;
+  const maxPlayers = session?.max_players ?? 8;
+  const minPlayers = session?.min_players ?? (casual ? 2 : 3);
   const ended = session?.status === "ended";
-  const canStart =
-    !!session &&
-    !ended &&
-    (exhibition ? players.length === 2 : players.length >= minPlayers);
+  const canStart = !!session && !ended && players.length >= minPlayers;
 
   return (
     <BlinkTwiceShell>
@@ -134,7 +157,7 @@ export default function BlinkTwiceLobbyPage() {
             </Heading>
             <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
               Share the code. Everyone plays on their own phone.
-              {exhibition ? " Exhibition mode." : ""}
+              {casual ? " Casual Mode." : " Competitive Mode."}
             </Text>
           </Stack>
           <BlinkTwiceRoomCode code={roomCode} />
@@ -154,16 +177,19 @@ export default function BlinkTwiceLobbyPage() {
 
       <BlinkTwiceCard>
         <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted" mb="2">
-          {players.length} / {maxPlayers} seats ·{" "}
-          {exhibition ? "exactly 2 for exhibition" : `need at least ${minPlayers}`}
+          {players.length} / {maxPlayers} seats · need at least {minPlayers}
         </Text>
-        {exhibition ? (
+        {casual ? (
           <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted" mb="2">
-            Exhibition: you and your partner compose and read notes to each other — no ranking or
-            scores. It won&apos;t count toward achievements or lifetime stats, but finishing still
-            unlocks proposing new words and prompts.
+            Casual Mode: compose and read notes to each other — no ranking or scores. It won&apos;t
+            count toward achievements or lifetime stats, but finishing still unlocks proposing new
+            words and prompts.
           </Text>
-        ) : null}
+        ) : (
+          <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted" mb="2">
+            Competitive Mode: after everyone reads, players rank the notes and scores add up.
+          </Text>
+        )}
         <SimpleGrid columns={2} gap="2">
           {players.map((p) => (
             <HStack
@@ -221,7 +247,7 @@ export default function BlinkTwiceLobbyPage() {
                 <PondNativeSelect
                   rootProps={{ disabled: busy || !session || ended }}
                   fieldProps={{
-                    value: String(session?.round_count ?? 5),
+                    value: String(session?.round_count ?? 3),
                     onChange: (e) => void act({ type: "update_settings", round_count: Number(e.target.value) }),
                   }}
                 >
@@ -260,28 +286,46 @@ export default function BlinkTwiceLobbyPage() {
             </Stack>
           </SimpleGrid>
           {isHost ? (
-            <Checkbox.Root
-              checked={exhibition}
-              disabled={busy || !session || ended || (players.length > 2 && !exhibition)}
-              onCheckedChange={(d) =>
-                void act({ type: "update_settings", is_exhibition: !!d.checked })
-              }
+            <RadioGroup.Root
+              value={casual ? "casual" : "competitive"}
+              disabled={busy || !session || ended}
+              onValueChange={(d) => {
+                const nextCasual = d.value === "casual";
+                if (nextCasual === casual) return;
+                void act({ type: "update_settings", is_exhibition: nextCasual });
+              }}
             >
-              <Checkbox.HiddenInput />
-              <Checkbox.Control />
-              <Checkbox.Label fontSize={APP_TEXT_SIZES.helper} fontWeight="medium">
-                Exhibition mode (2 players, no scoring)
-              </Checkbox.Label>
-            </Checkbox.Root>
-          ) : exhibition ? (
+              <Stack gap="1">
+                <RadioGroup.Item value="competitive">
+                  <RadioGroup.ItemHiddenInput />
+                  <RadioGroup.ItemIndicator />
+                  <RadioGroup.ItemText fontSize={APP_TEXT_SIZES.helper} fontWeight="medium">
+                    Competitive Mode (ranking and scores, 3–8 players)
+                  </RadioGroup.ItemText>
+                </RadioGroup.Item>
+                <RadioGroup.Item value="casual">
+                  <RadioGroup.ItemHiddenInput />
+                  <RadioGroup.ItemIndicator />
+                  <RadioGroup.ItemText fontSize={APP_TEXT_SIZES.helper} fontWeight="medium">
+                    Casual Mode (no scoring, 2–8 players)
+                  </RadioGroup.ItemText>
+                </RadioGroup.Item>
+              </Stack>
+            </RadioGroup.Root>
+          ) : (
             <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
-              Exhibition mode is on.
+              {casual ? "Casual Mode is on." : "Competitive Mode is on."}
             </Text>
-          ) : null}
-          {isHost && players.length > 2 && !exhibition ? (
-            <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
-              Exhibition needs exactly 2 seats — ask extra guests to leave first.
-            </Text>
+          )}
+          {!isMobile && session && !ended && !session.tv_connected ? (
+            <PondButton
+              alignSelf="flex-start"
+              variant="outline"
+              colorPalette="sky"
+              onClick={() => navigate(`/blinktwice/tv/${roomCode}`)}
+            >
+              Open TV scoreboard
+            </PondButton>
           ) : null}
           <BlinkTwiceError message={error} />
           <HStack gap="2" flexWrap="wrap">
@@ -312,15 +356,9 @@ export default function BlinkTwiceLobbyPage() {
           </HStack>
           {isHost && !canStart && !ended ? (
             <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
-              {exhibition
-                ? players.length < 2
-                  ? "Waiting for 1 more player."
-                  : players.length > 2
-                    ? "Exhibition is for 2 players only."
-                    : null
-                : `Waiting for ${minPlayers - players.length} more player${
-                    minPlayers - players.length === 1 ? "" : "s"
-                  }.`}
+              {`Waiting for ${minPlayers - players.length} more player${
+                minPlayers - players.length === 1 ? "" : "s"
+              }.`}
             </Text>
           ) : null}
         </Stack>

@@ -71,6 +71,7 @@ class SessionSettingsSerializer(serializers.Serializer):
 
 class CreateSessionSerializer(_DisplayNameMixin, SessionSettingsSerializer):
     display_name = serializers.CharField(max_length=40, required=False, allow_blank=True)
+    tv_hosted = serializers.BooleanField(required=False)
 
     def validate_display_name(self, value: str) -> str:
         if not (value or "").strip():
@@ -186,11 +187,14 @@ class BlinkTwiceSessionPublicSerializer(serializers.Serializer):
             "tiles_per_round": instance.tiles_per_round,
             "current_round": instance.current_round,
             "is_exhibition": bool(instance.is_exhibition),
+            "is_casual": bool(instance.is_exhibition),
             "ended_reason": instance.ended_reason,
             "min_players": min_active_needed(instance),
             "max_players": max_players_for_session(instance),
+            "tv_hosted": bool(instance.tv_hosted),
+            "tv_connected": int(instance.tv_connection_count or 0) > 0,
             "players": BlinkTwicePlayerSerializer(players, many=True, context=ctx).data,
-            "state": public_state(instance, players),
+            "state": public_state(instance, players, for_tv=bool(self.context.get("for_tv"))),
             "created_at": instance.created_at,
             "updated_at": instance.updated_at,
         }

@@ -1,8 +1,10 @@
-/** WebSocket URL for live Blink Twice session sync. The server requires a player token. */
+/** WebSocket URL for live Blink Twice session sync. Omit the token for a spectator TV. */
 
-export function blinktwiceSessionWsUrl(code: string, playerToken: string): string {
-  const params = new URLSearchParams({ player_token: playerToken.trim() });
-  const pathWithQuery = `/api/v1/blinktwice/ws/session/${code.toUpperCase()}/?${params}`;
+export function blinktwiceSessionWsUrl(code: string, playerToken?: string | null): string {
+  const params = new URLSearchParams();
+  if (playerToken?.trim()) params.set("player_token", playerToken.trim());
+  const query = params.toString();
+  const pathWithQuery = `/api/v1/blinktwice/ws/session/${code.toUpperCase()}/${query ? `?${query}` : ""}`;
 
   const raw = (import.meta.env.VITE_API_BASE_URL ?? "").trim();
   if (!raw) {

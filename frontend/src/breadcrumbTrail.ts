@@ -102,7 +102,7 @@ export function getBreadcrumbItems(
   }
 
   if (p === "/blinktwice" || p.startsWith("/blinktwice/")) {
-    if (p.startsWith("/blinktwice/play/")) {
+    if (p.startsWith("/blinktwice/play/") || p.startsWith("/blinktwice/tv/")) {
       return null;
     }
     const blinkTwice = { label: "Blink Twice", to: "/blinktwice" };
@@ -111,6 +111,9 @@ export function getBreadcrumbItems(
     }
     if (p.startsWith("/blinktwice/lobby/")) {
       return [HOME, blinkTwice, { label: "Lobby" }];
+    }
+    if (p.startsWith("/blinktwice/join/")) {
+      return [HOME, blinkTwice, { label: "Join" }];
     }
     return [HOME, { label: "Blink Twice" }];
   }

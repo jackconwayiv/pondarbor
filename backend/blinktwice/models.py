@@ -27,7 +27,7 @@ class BlinkTwiceSession(models.Model):
     short_code = models.CharField(max_length=4, unique=True, db_index=True)
     # Returned once at creation (and via resume-host for the owner); gates lobby settings, start, and pausing.
     host_secret = models.UUIDField(default=uuid.uuid4, editable=False, unique=True)
-    # The creator also holds a player seat (see state["host_player_id"]).
+    # The creator also holds a player seat, unless the room was opened for a TV.
     owner = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         null=True,
@@ -41,8 +41,13 @@ class BlinkTwiceSession(models.Model):
     round_count = models.PositiveIntegerField(default=constants.DEFAULT_ROUND_COUNT)
     tiles_per_round = models.PositiveIntegerField(default=constants.DEFAULT_TILES_PER_ROUND)
     current_round = models.PositiveIntegerField(default=0)
-    # Practice duo mode: skip ranking/scoring; does not count for stats/achievements.
+    # Casual mode: skip ranking/scoring; does not count for stats/achievements.
+    # Stored as is_exhibition so existing unscored sessions stay Casual.
     is_exhibition = models.BooleanField(default=False)
+    # TV create opens a spectator display and does not seat the owner.
+    tv_hosted = models.BooleanField(default=False)
+    # Open spectator WebSockets. Not a player seat.
+    tv_connection_count = models.PositiveIntegerField(default=0)
     ended_reason = models.CharField(max_length=40, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

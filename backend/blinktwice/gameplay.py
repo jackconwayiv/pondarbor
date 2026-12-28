@@ -56,19 +56,11 @@ def active_players(players: list[BlinkTwicePlayer], status: str) -> list[BlinkTw
 
 
 def min_active_needed(session: BlinkTwiceSession) -> int:
-    return (
-        constants.MIN_EXHIBITION_PLAYERS
-        if session.is_exhibition
-        else constants.MIN_PLAYERS
-    )
+    return constants.MIN_CASUAL_PLAYERS if session.is_exhibition else constants.MIN_PLAYERS
 
 
 def max_players_for_session(session: BlinkTwiceSession) -> int:
-    return (
-        constants.MAX_EXHIBITION_PLAYERS
-        if session.is_exhibition
-        else constants.MAX_PLAYERS
-    )
+    return constants.MAX_PLAYERS
 
 
 def table_blocked(session: BlinkTwiceSession, active: list[BlinkTwicePlayer]) -> bool:
@@ -383,7 +375,7 @@ def _discard_round_holdings(
 def advance_exhibition_after_reading(
     session: BlinkTwiceSession, state: dict, players: list[BlinkTwicePlayer]
 ) -> None:
-    """After both notes are read: no ranking/scores — discard boards/trash and continue or end."""
+    """After every Casual note is read: no ranking or scores — keep the notes and continue or end."""
     round_no = int(state.get("round") or session.current_round or 1)
     state["last_round"] = {
         "round": round_no,
@@ -397,6 +389,7 @@ def advance_exhibition_after_reading(
             if player_state(state, p.id).get("submitted")
         },
         "exhibition": True,
+        "casual": True,
     }
     _discard_round_holdings(session, state, players, award_lifetime_trash=False)
 
@@ -411,7 +404,7 @@ def advance_exhibition_after_reading(
 
 
 def end_session(session: BlinkTwiceSession, state: dict, *, reason: str) -> None:
-    """End the game. Exhibition: unlock propose only (no placements/stats/achievements)."""
+    """End the game. Casual: unlock propose only (no placements/stats/achievements)."""
     from achievements.services import evaluate_after_blinktwice_session_ended
 
     if session.status == Status.ENDED:
@@ -442,9 +435,9 @@ def end_session(session: BlinkTwiceSession, state: dict, *, reason: str) -> None
             )
         state["final_scores"] = enrich_final_scores_with_lifetime_lines(session, rows)
     else:
-        # Exhibition scores stay 0; still show seat order as a friendly wrap-up.
+        # Casual scores stay 0; still show seat order as a friendly wrap-up.
         state["final_scores"] = [
-            {**r, "lifetime_line": "Exhibition — practice round"} for r in rows
+            {**r, "lifetime_line": "Casual — no scoring"} for r in rows
         ]
 
     state["winner_player_id"] = winner_id
@@ -455,7 +448,7 @@ def end_session(session: BlinkTwiceSession, state: dict, *, reason: str) -> None
     session.ended_reason = reason
     commit_session(session, state)
 
-    # Exhibition still unlocks community propose (completed_session flag).
+    # Casual still unlocks community propose (completed_session flag).
     mark_blinktwice_completion_for_session_users(session.id)
     if not session.is_exhibition:
         evaluate_after_blinktwice_session_ended(session.id)
@@ -482,17 +475,10 @@ def _advance_once(
         if nxt is None:
             state["reading_player_id"] = None
             if session.is_exhibition:
-                if not state.get("exhibition_reveal"):
-                    state["exhibition_reveal"] = True
-                    state["exhibition_continued"] = []
-                    return True
-                continued = {int(v) for v in state.get("exhibition_continued") or []}
-                if all(p.id in continued for p in active):
-                    state["exhibition_reveal"] = False
-                    state["exhibition_continued"] = []
-                    advance_exhibition_after_reading(session, state, players)
-                    return True
-                return False
+                state["exhibition_reveal"] = False
+                state["exhibition_continued"] = []
+                advance_exhibition_after_reading(session, state, players)
+                return True
             session.status = Status.RANKING
             return True
         if state.get("reading_player_id") != nxt:
@@ -502,7 +488,7 @@ def _advance_once(
 
     if session.status == Status.RANKING:
         if session.is_exhibition:
-            # Should not reach ranking in exhibition; recover by advancing.
+            # Casual has no ranking; recover by advancing.
             advance_exhibition_after_reading(session, state, players)
             return True
         if all(player_state(state, p.id).get("ranking") is not None for p in active):
@@ -558,16 +544,33 @@ def close_stale_open_lobby_sessions() -> int:
     return closed
 
 
-def public_state(session: BlinkTwiceSession, players: list[BlinkTwicePlayer]) -> dict:
-    """Shared view: never exposes pools/trash; boards only once read aloud or during ranking."""
+def _tv_reading_board(session: BlinkTwiceSession, state: dict) -> dict | None:
+    """Current reader's note for the TV. Phones do not receive this until they pass."""
+    if session.status != Status.READING:
+        return None
+    rid = state.get("reading_player_id")
+    if rid is None:
+        return None
+    ps = (state.get("players") or {}).get(str(int(rid))) or {}
+    return {"player_id": int(rid), "board": list(ps.get("board") or [])}
+
+
+def public_state(
+    session: BlinkTwiceSession,
+    players: list[BlinkTwicePlayer],
+    *,
+    for_tv: bool = False,
+) -> dict:
+    """Shared view: never exposes pools/trash; boards only once read aloud or during ranking.
+
+    The TV view also receives the current reader's note so the room can follow along.
+    Phones still hide that note until the reader has passed.
+    """
     state = dict(session.state or {})
     status = session.status
     active = active_players(players, status)
     active_ids = {p.id for p in active}
-    exhibition_reveal = bool(
-        session.is_exhibition and status == Status.READING and state.get("exhibition_reveal")
-    )
-    reveal_all = status in (Status.RANKING, Status.RESULTS) or exhibition_reveal
+    reveal_all = status in (Status.RANKING, Status.RESULTS)
     players_out: dict[str, dict] = {}
     for p in players:
         ps = (state.get("players") or {}).get(str(p.id)) or {}
@@ -594,18 +597,20 @@ def public_state(session: BlinkTwiceSession, players: list[BlinkTwicePlayer]) ->
         "active_player_ids": [p.id for p in active],
         "waiting_for_players": status in IN_GAME_STATUSES and table_blocked(session, active),
         "reading_player_id": state.get("reading_player_id"),
+        "reading_board": _tv_reading_board(session, state) if for_tv else None,
         "rank_places": 0 if session.is_exhibition else required_rank_places(len(active)),
         "is_exhibition": bool(session.is_exhibition),
-        "exhibition_reveal": exhibition_reveal,
-        "exhibition_continued": [int(v) for v in state.get("exhibition_continued") or []]
-        if exhibition_reveal
-        else [],
+        "is_casual": bool(session.is_exhibition),
+        "exhibition_reveal": False,
+        "exhibition_continued": [],
         "players": players_out,
         "last_round": state.get("last_round"),
         "final_scores": state.get("final_scores") or [],
         "winner_player_id": state.get("winner_player_id"),
         "ended_reason": session.ended_reason or state.get("ended_reason") or "",
         "host_player_id": state.get("host_player_id"),
+        "tv_hosted": bool(session.tv_hosted),
+        "tv_connected": int(session.tv_connection_count or 0) > 0,
         "prompts_skipped": int(state.get("prompts_skipped") or 0),
         "results_revealed_at": state.get("results_revealed_at") if status == Status.RESULTS else None,
         "results_advance_not_before": (

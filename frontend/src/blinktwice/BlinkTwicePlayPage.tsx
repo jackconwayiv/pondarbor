@@ -1,5 +1,5 @@
 import { Box, Collapsible, Heading, HStack, Image, SimpleGrid, Stack, Text } from "@chakra-ui/react";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate, useParams } from "react-router";
 
 import PondButton from "../PondButton";
@@ -8,8 +8,6 @@ import {
   BlinkTwiceRoomNotFoundError,
   BlinkTwiceSeatNotFoundError,
   clearPlayerToken,
-  loadHostToken,
-  loadPlayerToken,
   postBlinkTwiceAction,
 } from "./api";
 import {
@@ -40,6 +38,7 @@ import type {
   BlinkTwiceTileZone,
   BlinkTwiceYouState,
 } from "./types";
+import { useBlinkTwiceSeatTokens } from "./useBlinkTwiceSeatTokens";
 import { useBlinkTwiceSessionSync } from "./useBlinkTwiceSessionSync";
 import "./blinktwice.css";
 
@@ -210,7 +209,7 @@ function LastRoundCard({
   const [open, setOpen] = useState(false);
   const last = game.last_round;
   if (!last) return null;
-  const exhibitionRound = !!last.exhibition || !!game.is_exhibition;
+  const exhibitionRound = !!last.exhibition || !!last.casual || !!game.is_exhibition || !!game.is_casual;
   const scored = Object.entries(last.points)
     .map(([pid, pts]) => ({ player: byId.get(Number(pid)), pts }))
     .filter((r) => r.player && r.pts > 0)
@@ -265,59 +264,13 @@ function ReadingPhase({
   byId,
   busy,
   onPass,
-  onContinue,
 }: {
   game: BlinkTwiceGameState;
   you: BlinkTwiceYouState;
   byId: Map<number, BlinkTwicePlayer>;
   busy: boolean;
   onPass: () => void;
-  onContinue: () => void;
 }) {
-  if (game.is_exhibition && game.exhibition_reveal) {
-    const continued = game.exhibition_continued ?? [];
-    const iContinued = continued.includes(you.player_id);
-    const waiting = game.active_player_ids
-      .filter((pid) => !continued.includes(pid))
-      .map((pid) => byId.get(pid)?.display_name)
-      .filter(Boolean);
-    const notes = Object.entries(game.players)
-      .filter(([, ps]) => ps.board)
-      .map(([pid, ps]) => ({ player: byId.get(Number(pid)), tiles: ps.board! }));
-    return (
-      <Stack gap="2" key="exhibition-reveal" className="blinktwice-phase-enter">
-        <BlinkTwiceCard>
-          <Text fontWeight="semibold" fontSize={APP_TEXT_SIZES.body}>
-            Both notes
-          </Text>
-          <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
-            Here are both submissions from this round.
-          </Text>
-        </BlinkTwiceCard>
-        <SimpleGrid columns={{ base: 1, sm: 2 }} gap="2">
-          {notes.map((r, i) => (
-            <div
-              key={r.player?.id ?? i}
-              className={i % 2 === 0 ? "blinktwice-note-slide-left" : "blinktwice-note-slide-right"}
-              style={{ animationDelay: `${i * 120}ms` }}
-            >
-              <NoteCard player={r.player} tiles={r.tiles} />
-            </div>
-          ))}
-        </SimpleGrid>
-        {iContinued ? (
-          <Text fontSize={APP_TEXT_SIZES.body}>
-            ✅ Ready. {waiting.length > 0 ? `Waiting for ${waiting.join(", ")}…` : "Continuing…"}
-          </Text>
-        ) : (
-          <PondButton size="lg" loading={busy} disabled={you.paused} onClick={onContinue}>
-            Continue
-          </PondButton>
-        )}
-      </Stack>
-    );
-  }
-
   const readerId = game.reading_player_id;
   const reader = readerId != null ? byId.get(readerId) : undefined;
   const yourTurn = readerId === you.player_id;
@@ -345,7 +298,7 @@ function ReadingPhase({
               {reader ? `${reader.display_name} is reading…` : "Waiting for the next reader…"}
             </Text>
             <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
-              {game.is_exhibition
+              {game.is_exhibition || game.is_casual
                 ? you.passed_reading
                   ? "Listen up."
                   : "Listen up — then you'll share yours."
@@ -501,7 +454,7 @@ function EndedPhase({
   onExit: () => void;
 }) {
   const game = session.state;
-  const exhibition = !!(session.is_exhibition || game.is_exhibition);
+  const exhibition = !!(session.is_exhibition || session.is_casual || game.is_exhibition || game.is_casual);
   const winner = game.final_scores.find((r) => r.player_id === game.winner_player_id);
   const lifetime = game.your_lifetime;
   const rows = game.final_scores;
@@ -512,12 +465,12 @@ function EndedPhase({
   return (
     <Stack gap="2" className="blinktwice-phase-enter">
       <BlinkTwiceCard textAlign="center" py="3">
-        <Heading size="lg">{exhibition ? "Exhibition over" : "Game over"}</Heading>
+        <Heading size="lg">{exhibition ? "Casual game over" : "Game over"}</Heading>
         <Text fontSize={APP_TEXT_SIZES.body} color="fg.muted" minH="1.5em">
           {game.ended_reason === "no_more_prompts"
             ? "We ran out of prompts!"
             : exhibition
-              ? "Nice practice round — you can propose new words and prompts now."
+              ? "Nice round — you can propose new words and prompts now."
               : !winnerRevealed
                 ? "\u00a0"
                 : winner
@@ -647,8 +600,7 @@ export default function BlinkTwicePlayPage() {
   const navigate = useNavigate();
   const { code = "" } = useParams();
   const roomCode = code.toUpperCase();
-  const playerToken = useMemo(() => loadPlayerToken(roomCode), [roomCode]);
-  const hostToken = useMemo(() => loadHostToken(roomCode), [roomCode]);
+  const { playerToken, hostToken, reclaiming, reclaimSeat } = useBlinkTwiceSeatTokens(roomCode);
   const [session, setSession] = useState<BlinkTwiceSessionState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [fatal, setFatal] = useState<string | null>(null);
@@ -678,12 +630,23 @@ export default function BlinkTwicePlayPage() {
       if (next.status === "lobby") navigate(`/blinktwice/lobby/${roomCode}`, { replace: true });
     },
     onError: (e) => {
-      if (e instanceof BlinkTwiceSeatNotFoundError || e instanceof BlinkTwiceRoomNotFoundError) {
-        clearPlayerToken(roomCode);
+      if (e instanceof BlinkTwiceRoomNotFoundError) {
         setFatal(e.message);
-      } else {
-        setError(e instanceof Error ? e.message : "Could not load the game.");
+        return;
       }
+      if (e instanceof BlinkTwiceSeatNotFoundError) {
+        clearPlayerToken(roomCode);
+        void reclaimSeat().then((secret) => {
+          if (secret) {
+            setFatal(null);
+            if (secret === playerToken) void refetch();
+            return;
+          }
+          setFatal(e.message);
+        });
+        return;
+      }
+      setError(e instanceof Error ? e.message : "Could not load the game.");
     },
   });
 
@@ -770,6 +733,16 @@ export default function BlinkTwicePlayPage() {
     }
   }
 
+  if (reclaiming) {
+    return (
+      <BlinkTwiceShell>
+        <BlinkTwiceCard>
+          <Text fontSize={APP_TEXT_SIZES.body}>Looking for your seat…</Text>
+        </BlinkTwiceCard>
+      </BlinkTwiceShell>
+    );
+  }
+
   if (!playerToken || fatal) {
     return (
       <BlinkTwiceShell>
@@ -778,7 +751,7 @@ export default function BlinkTwicePlayPage() {
             <Heading size="md">👀 Room {roomCode}</Heading>
             <Text fontSize={APP_TEXT_SIZES.body}>
               {fatal ??
-                "This device doesn't have a seat in this game. If you were playing, resume from the Blink Twice page."}
+                "This device doesn't have a seat in this game. If you were already playing, sign in with the same account, or go back to Blink Twice and tap Resume."}
             </Text>
             <PondButton alignSelf="flex-start" onClick={() => navigate("/blinktwice")}>
               Back to Blink Twice
@@ -806,13 +779,13 @@ export default function BlinkTwicePlayPage() {
   const me = byId.get(you.player_id);
   const inGame = isInGameStatus(session.status);
   const isCreator = !!hostToken && game.host_player_id === you.player_id;
-  const exhibition = !!(session.is_exhibition || game.is_exhibition);
+  const exhibition = !!(session.is_exhibition || session.is_casual || game.is_exhibition || game.is_casual);
 
   return (
     <BlinkTwiceShell>
       <HStack justify="space-between" gap="2">
         <Heading as="h1" size="md">
-          👀 Blink Twice{exhibition ? " · Exhibition" : ""}
+          👀 Blink Twice{exhibition ? " · Casual" : " · Competitive"}
         </Heading>
         <BlinkTwiceRoomCode code={roomCode} />
       </HStack>
@@ -872,7 +845,6 @@ export default function BlinkTwicePlayPage() {
             byId={byId}
             busy={busy}
             onPass={() => void act({ type: "pass_reading" })}
-            onContinue={() => void act({ type: "continue_exhibition" })}
           />
         </>
       ) : null}

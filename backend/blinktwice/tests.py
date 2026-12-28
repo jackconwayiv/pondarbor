@@ -45,15 +45,34 @@ def _seed_prompts(n: int = 6) -> None:
 
 
 class ConsumerPresenceTests(TransactionTestCase):
-    def test_ws_requires_token_and_tracks_connection_count(self):
+    def test_ws_spectator_and_player_track_separately(self):
         session = BlinkTwiceSession.objects.create(short_code="WSWS")
         player = BlinkTwicePlayer.objects.create(session=session, display_name="A", avatar_emoji="🦊")
         app = URLRouter(websocket_urlpatterns)
 
         async def run():
-            anon = WebsocketCommunicator(app, "/api/v1/blinktwice/ws/session/WSWS/")
-            connected, _ = await anon.connect()
+            missing = WebsocketCommunicator(app, "/api/v1/blinktwice/ws/session/NONE/")
+            connected, _ = await missing.connect()
             self.assertFalse(connected)
+
+            spectator = WebsocketCommunicator(app, "/api/v1/blinktwice/ws/session/WSWS/")
+            connected, _ = await spectator.connect()
+            self.assertTrue(connected)
+            hello = await spectator.receive_json_from()
+            self.assertEqual(hello["type"], "connected")
+            tv_count = await database_sync_to_async(
+                lambda: BlinkTwiceSession.objects.get(id=session.id).tv_connection_count
+            )()
+            self.assertEqual(tv_count, 1)
+            seat_count = await database_sync_to_async(
+                lambda: BlinkTwicePlayer.objects.get(id=player.id).connection_count
+            )()
+            self.assertEqual(seat_count, 0)
+            await spectator.disconnect()
+            tv_count = await database_sync_to_async(
+                lambda: BlinkTwiceSession.objects.get(id=session.id).tv_connection_count
+            )()
+            self.assertEqual(tv_count, 0)
 
             comm = WebsocketCommunicator(
                 app, f"/api/v1/blinktwice/ws/session/WSWS/?player_token={player.player_secret}"
@@ -634,54 +653,54 @@ class ResultsPauseTests(BlinkTwiceGameTestBase):
         self.assertIn(BlinkTwiceSession.Status.RESULTS, IN_GAME_STATUSES)
 
 
-class ExhibitionTests(BlinkTwiceGameTestBase):
-    def _enable_exhibition(self) -> None:
+class CasualModeTests(BlinkTwiceGameTestBase):
+    def _enable_casual(self) -> None:
         res = self._action({"type": "update_settings", "is_exhibition": True}, host=True)
         self.assertEqual(res.status_code, 200, res.content)
         self.assertTrue(res.json()["is_exhibition"])
-        self.assertEqual(res.json()["max_players"], 2)
+        self.assertTrue(res.json()["is_casual"])
+        self.assertEqual(res.json()["max_players"], 8)
         self.assertEqual(res.json()["min_players"], 2)
 
-    def _compose_and_read_exhibition(self) -> None:
+    def _compose_and_read_casual(self) -> None:
         for pid in self._player_ids():
             self._place_and_submit(pid)
         self.assertEqual(self._session().status, BlinkTwiceSession.Status.READING)
         while self._session().status == BlinkTwiceSession.Status.READING:
-            state = self._session().state
-            if state.get("exhibition_reveal"):
-                for pid in self._player_ids():
-                    res = self._action({"type": "continue_exhibition"}, player_id=pid)
-                    self.assertEqual(res.status_code, 200, res.content)
-                break
-            reader = state["reading_player_id"]
+            reader = self._session().state["reading_player_id"]
             res = self._action({"type": "pass_reading"}, player_id=reader)
             self.assertEqual(res.status_code, 200, res.content)
 
-    def test_cannot_enable_with_more_than_two(self):
+    def test_can_enable_with_more_than_two(self):
         self._create_room(guests=2)
-        res = self._action({"type": "update_settings", "is_exhibition": True}, host=True)
-        self.assertEqual(res.status_code, 400)
+        self._enable_casual()
+        body = self._start()
+        self.assertTrue(body["is_casual"])
+        self.assertEqual(self._session().players.count(), 3)
 
     def test_skips_ranking_and_scores(self):
         self._create_room(guests=1, round_count=2)
-        self._enable_exhibition()
+        self._enable_casual()
         body = self._start()
         self.assertTrue(body["is_exhibition"])
         self.assertTrue(body["state"]["is_exhibition"])
+        self.assertTrue(body["state"]["is_casual"])
         self.assertEqual(body["state"]["rank_places"], 0)
         self.assertEqual(self._session().players.count(), 2)
 
-        self._compose_and_read_exhibition()
+        self._compose_and_read_casual()
         session = self._session()
         self.assertEqual(session.status, BlinkTwiceSession.Status.COMPOSE)
         self.assertEqual(session.current_round, 2)
+        self.assertFalse(session.state.get("exhibition_reveal"))
         last = session.state["last_round"]
         self.assertTrue(last.get("exhibition"))
+        self.assertTrue(last.get("casual"))
         self.assertEqual(last["podium_player_ids"], [])
         self.assertTrue(all(v == 0 for v in last["points"].values()))
         self.assertTrue(all(p.score == 0 for p in session.players.all()))
 
-        self._compose_and_read_exhibition()
+        self._compose_and_read_casual()
         session = self._session()
         self.assertEqual(session.status, BlinkTwiceSession.Status.ENDED)
         self.assertEqual(session.ended_reason, "completed")
@@ -701,39 +720,39 @@ class ExhibitionTests(BlinkTwiceGameTestBase):
         ).json()
         self.assertNotIn("your_lifetime", hand["state"])
 
-    def test_reveal_shows_both_notes_until_both_continue(self):
+    def test_last_reader_goes_to_next_round_without_continue(self):
         self._create_room(guests=1, round_count=2)
-        self._enable_exhibition()
+        self._enable_casual()
         self._start()
         for pid in self._player_ids():
             self._place_and_submit(pid)
-        while not self._session().state.get("exhibition_reveal"):
-            self.assertEqual(self._session().status, BlinkTwiceSession.Status.READING)
+        a, b = self._player_ids()
+        while self._session().status == BlinkTwiceSession.Status.READING:
             reader = self._session().state["reading_player_id"]
             res = self._action({"type": "pass_reading"}, player_id=reader)
             self.assertEqual(res.status_code, 200, res.content)
-
-        a, b = self._player_ids()
-        for pid in (a, b):
-            hand = self.client.get(
-                f"/api/v1/blinktwice/sessions/{self.code}/hand/",
-                HTTP_X_BLINKTWICE_PLAYER_TOKEN=self.tokens[pid],
-            ).json()
-            self.assertTrue(hand["state"]["exhibition_reveal"])
-            self.assertTrue(hand["state"]["players"][str(a)]["board"])
-            self.assertTrue(hand["state"]["players"][str(b)]["board"])
-
-        res = self._action({"type": "continue_exhibition"}, player_id=a)
-        self.assertEqual(res.status_code, 200, res.content)
-        self.assertEqual(self._session().status, BlinkTwiceSession.Status.READING)
-        self.assertTrue(self._session().state.get("exhibition_reveal"))
-        self.assertEqual(self._session().current_round, 1)
-
-        res = self._action({"type": "continue_exhibition"}, player_id=b)
-        self.assertEqual(res.status_code, 200, res.content)
         self.assertEqual(self._session().status, BlinkTwiceSession.Status.COMPOSE)
         self.assertEqual(self._session().current_round, 2)
-        self.assertFalse(self._session().state.get("exhibition_reveal"))
+
+        res = self._action({"type": "continue_exhibition"}, player_id=a)
+        self.assertEqual(res.status_code, 400)
+        del b
+
+    def test_default_round_count_is_3(self):
+        self._create_room(guests=2)
+        self.assertEqual(self._session().round_count, 3)
+
+    def test_mode_switch_keeps_round_count(self):
+        self._create_room(guests=1)
+        res = self._action({"type": "update_settings", "round_count": 7}, host=True)
+        self.assertEqual(res.status_code, 200, res.content)
+        self.assertEqual(res.json()["round_count"], 7)
+        self._enable_casual()
+        self.assertEqual(self._session().round_count, 7)
+        res = self._action({"type": "update_settings", "is_exhibition": False}, host=True)
+        self.assertEqual(res.status_code, 200, res.content)
+        self.assertFalse(res.json()["is_exhibition"])
+        self.assertEqual(self._session().round_count, 7)
 
     def test_default_tiles_per_round_is_30(self):
         self._create_room(guests=2)
@@ -744,16 +763,173 @@ class ExhibitionTests(BlinkTwiceGameTestBase):
             self.assertEqual(len(self._ps(pid)["pool"]), 30)
         self.assertEqual(category_quotas(30), {"glue": 8, "verb": 8, "noun": 7, "adjective": 7})
 
-    def test_third_player_cannot_join_exhibition(self):
+    def test_third_player_can_join_casual(self):
         self._create_room(guests=1)
-        self._enable_exhibition()
+        self._enable_casual()
         guest = APIClient()
         res = guest.post(
             f"/api/v1/blinktwice/sessions/{self.code}/join/",
-            {"display_name": "Too Many"},
+            {"display_name": "Third"},
             format="json",
         )
-        self.assertEqual(res.status_code, 400)
+        self.assertEqual(res.status_code, 201, res.content)
+        self.assertEqual(self._session().players.count(), 3)
+
+
+class TvHostTests(BlinkTwiceGameTestBase):
+    def test_tv_create_does_not_seat_the_owner(self):
+        res = self.client.post(
+            "/api/v1/blinktwice/sessions/", {"tv_hosted": True}, format="json"
+        )
+        self.assertEqual(res.status_code, 201, res.content)
+        data = res.json()
+        self.assertIsNone(data["player"])
+        self.assertIsNone(data["player_secret"])
+        self.assertTrue(data["tv_hosted"])
+        self.code = data["short_code"]
+        self.host_secret = data["host_secret"]
+        self.assertEqual(BlinkTwicePlayer.objects.filter(session__short_code=self.code).count(), 0)
+        public = self.client.get(f"/api/v1/blinktwice/sessions/{self.code}/").json()
+        self.assertEqual(public["players"], [])
+        self.assertTrue(public["tv_hosted"])
+
+    def test_owner_joins_tv_room_gets_host_secret(self):
+        created = self.client.post(
+            "/api/v1/blinktwice/sessions/", {"tv_hosted": True}, format="json"
+        ).json()
+        self.code = created["short_code"]
+        joined = self.client.post(
+            f"/api/v1/blinktwice/sessions/{self.code}/join/",
+            {"display_name": "Host"},
+            format="json",
+        )
+        self.assertEqual(joined.status_code, 201, joined.content)
+        body = joined.json()
+        self.assertTrue(body["player"]["is_host"])
+        self.assertEqual(body["host_secret"], created["host_secret"])
+        self.host_player_id = body["player"]["id"]
+        self.tokens[self.host_player_id] = body["player_secret"]
+        self.host_secret = body["host_secret"]
+        guest = APIClient()
+        guest_join = guest.post(
+            f"/api/v1/blinktwice/sessions/{self.code}/join/",
+            {"display_name": "Guest 0"},
+            format="json",
+        )
+        self.tokens[guest_join.json()["player"]["id"]] = guest_join.json()["player_secret"]
+        guest2 = guest.post(
+            f"/api/v1/blinktwice/sessions/{self.code}/join/",
+            {"display_name": "Guest 1"},
+            format="json",
+        )
+        self.tokens[guest2.json()["player"]["id"]] = guest2.json()["player_secret"]
+        started = self._start()
+        self.assertEqual(started["status"], "compose")
+
+    def test_rejoin_returns_existing_seat(self):
+        self._create_room(guests=0)
+        res = self.client.post(f"/api/v1/blinktwice/sessions/{self.code}/rejoin/")
+        self.assertEqual(res.status_code, 200, res.content)
+        body = res.json()
+        self.assertEqual(body["player_secret"], self.tokens[self.host_player_id])
+        self.assertEqual(body["host_secret"], self.host_secret)
+
+    def test_tv_view_shows_current_reader_note_phone_hides_it(self):
+        self._create_room(guests=2)
+        self._start()
+        for pid in self._player_ids():
+            self._place_and_submit(pid)
+        self.assertEqual(self._session().status, BlinkTwiceSession.Status.READING)
+        reader = self._session().state["reading_player_id"]
+        public = self.client.get(f"/api/v1/blinktwice/sessions/{self.code}/").json()
+        self.assertIsNone(public["state"].get("reading_board"))
+        self.assertIsNone(public["state"]["players"][str(reader)]["board"])
+        tv = self.client.get(f"/api/v1/blinktwice/sessions/{self.code}/?view=tv").json()
+        self.assertEqual(tv["state"]["reading_board"]["player_id"], reader)
+        self.assertTrue(tv["state"]["reading_board"]["board"])
+        self.assertIsNone(tv["state"]["players"][str(reader)]["board"])
+
+    def test_tv_client_cannot_run_host_actions(self):
+        self._create_room(guests=2)
+        denied = APIClient().post(
+            f"/api/v1/blinktwice/sessions/{self.code}/action/",
+            {"type": "start_game"},
+            format="json",
+        )
+        self.assertEqual(denied.status_code, 403, denied.content)
+
+
+class RejoinAfterDisconnectTests(BlinkTwiceGameTestBase):
+    def _approved_user(self, email: str):
+        user = User.objects.create_user(email=email, password="secret12345")
+        user.account_status = User.AccountStatus.APPROVED
+        user.save(update_fields=["account_status"])
+        return user
+
+    def test_signed_in_player_can_rejoin_after_start(self):
+        self._create_room(guests=0)
+        guest = self._approved_user("guest@example.com")
+        guest_client = APIClient()
+        guest_client.force_authenticate(guest)
+        joined = guest_client.post(
+            f"/api/v1/blinktwice/sessions/{self.code}/join/",
+            {"display_name": "Guest"},
+            format="json",
+        )
+        self.assertEqual(joined.status_code, 201, joined.content)
+        guest_join_id = joined.json()["player"]["id"]
+        self.tokens[guest_join_id] = joined.json()["player_secret"]
+        extra = APIClient().post(
+            f"/api/v1/blinktwice/sessions/{self.code}/join/",
+            {"display_name": "Guest 1"},
+            format="json",
+        )
+        self.assertEqual(extra.status_code, 201, extra.content)
+        self.tokens[extra.json()["player"]["id"]] = extra.json()["player_secret"]
+        self._start()
+
+        seat = BlinkTwicePlayer.objects.get(id=guest_join_id)
+        rejoined = guest_client.post(f"/api/v1/blinktwice/sessions/{self.code}/rejoin/", format="json")
+        self.assertEqual(rejoined.status_code, 200, rejoined.content)
+        self.assertEqual(rejoined.json()["player_secret"], str(seat.player_secret))
+        self.assertEqual(rejoined.json()["player"]["id"], seat.id)
+        self.assertEqual(rejoined.json()["status"], "compose")
+        self.assertNotIn("host_secret", rejoined.json())
+
+        owner = self.client.post(f"/api/v1/blinktwice/sessions/{self.code}/rejoin/", format="json")
+        self.assertEqual(owner.status_code, 200, owner.content)
+        self.assertEqual(owner.json()["player_secret"], self.tokens[self.host_player_id])
+        self.assertEqual(owner.json()["host_secret"], self.host_secret)
+
+        mine = guest_client.get("/api/v1/blinktwice/sessions/mine/")
+        self.assertEqual(mine.status_code, 200, mine.content)
+        row = next(r for r in mine.json()["in_progress"] if r["short_code"] == self.code)
+        self.assertEqual(row["player_secret"], str(seat.player_secret))
+
+        stranger = APIClient()
+        stranger.force_authenticate(self._approved_user("stranger@example.com"))
+        denied = stranger.post(f"/api/v1/blinktwice/sessions/{self.code}/rejoin/", format="json")
+        self.assertEqual(denied.status_code, 404, denied.content)
+        anonymous = APIClient().post(f"/api/v1/blinktwice/sessions/{self.code}/rejoin/", format="json")
+        self.assertIn(anonymous.status_code, (401, 403), anonymous.content)
+
+        hand = guest_client.get(
+            f"/api/v1/blinktwice/sessions/{self.code}/hand/",
+            HTTP_X_BLINKTWICE_PLAYER_TOKEN=rejoined.json()["player_secret"],
+        )
+        self.assertEqual(hand.status_code, 200, hand.content)
+        self.assertEqual(hand.json()["state"]["you"]["player_id"], seat.id)
+
+    def test_new_player_cannot_join_after_start(self):
+        self._create_room(guests=2)
+        self._start()
+        late = APIClient().post(
+            f"/api/v1/blinktwice/sessions/{self.code}/join/",
+            {"display_name": "Late"},
+            format="json",
+        )
+        self.assertEqual(late.status_code, 400, late.content)
+        self.assertIn("already started", late.json().get("detail", "").lower())
 
 
 class PromptCreditTests(BlinkTwiceGameTestBase):

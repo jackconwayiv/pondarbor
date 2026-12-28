@@ -121,7 +121,13 @@ export function listStoredBlinkTwicePlayerCodes(): string[] {
 
 export async function createBlinkTwiceSession(
   accessToken: string,
-  payload: { display_name?: string; round_count?: number; tiles_per_round?: number } = {},
+  payload: {
+    display_name?: string;
+    round_count?: number;
+    tiles_per_round?: number;
+    is_exhibition?: boolean;
+    tv_hosted?: boolean;
+  } = {},
 ): Promise<BlinkTwiceCreateResponse> {
   const response = await fetch(`${apiBase()}/api/v1/blinktwice/sessions/`, {
     method: "POST",
@@ -168,6 +174,20 @@ export async function resumeBlinkTwiceHost(
   return expectJson(response, "Failed to resume this room");
 }
 
+export async function rejoinBlinkTwiceSession(
+  code: string,
+  accessToken: string,
+): Promise<BlinkTwiceJoinResponse | null> {
+  const response = await fetch(sessionUrl(code, "rejoin/"), {
+    method: "POST",
+    headers: jsonHeaders(accessToken),
+    credentials: "omit",
+  });
+  if (response.status === 404) return null;
+  if (response.status === 401 || response.status === 403) return null;
+  return expectJson(response, "Failed to rejoin this game");
+}
+
 export async function joinBlinkTwiceSession(
   code: string,
   displayName: string,
@@ -183,12 +203,16 @@ export async function joinBlinkTwiceSession(
   return expectJson(response, "Failed to join game");
 }
 
-/** Public lobby/session state (no private holdings). Null on 304. */
+/** Public lobby/session state (no private holdings). Null on 304. TV view includes the current reader note. */
 export async function fetchBlinkTwiceSession(
   code: string,
   since?: number,
+  opts?: { view?: "tv" },
 ): Promise<BlinkTwiceSessionState | null> {
-  const query = typeof since === "number" ? `?since=${since}` : "";
+  const params = new URLSearchParams();
+  if (typeof since === "number") params.set("since", String(since));
+  if (opts?.view === "tv") params.set("view", "tv");
+  const query = params.toString() ? `?${params}` : "";
   const response = await fetch(`${sessionUrl(code)}${query}`, { cache: "no-store" });
   if (response.status === 304) return null;
   if (response.status === 404) throw new BlinkTwiceRoomNotFoundError();

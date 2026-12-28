@@ -503,7 +503,8 @@ export default function AppLayout() {
     location.pathname.startsWith("/whatif/hand/");
   const isBlinkTwiceTableRoute =
     location.pathname.startsWith("/blinktwice/play/") ||
-    location.pathname.startsWith("/blinktwice/lobby/");
+    location.pathname.startsWith("/blinktwice/lobby/") ||
+    location.pathname.startsWith("/blinktwice/tv/");
   const isGetRankedTableRoute =
     location.pathname.startsWith("/getranked/play/") ||
     location.pathname.startsWith("/getranked/lobby/") ||

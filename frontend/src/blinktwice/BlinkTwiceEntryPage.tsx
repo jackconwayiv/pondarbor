@@ -20,6 +20,7 @@ import {
   joinBlinkTwiceSession,
   listStoredBlinkTwicePlayerCodes,
   loadPlayerToken,
+  rejoinBlinkTwiceSession,
   resumeBlinkTwiceHost,
   saveHostToken,
   savePlayerToken,
@@ -44,6 +45,8 @@ type ResumeTarget = {
   status: BlinkTwiceStatus;
   is_owner: boolean;
   player_secret: string | null;
+  tv_hosted?: boolean;
+  tv_connected?: boolean;
   label: string;
 };
 
@@ -145,6 +148,8 @@ export default function BlinkTwiceEntryPage() {
               status: s.status,
               is_owner: false,
               player_secret: loadPlayerToken(code),
+              tv_hosted: s.tv_hosted,
+              tv_connected: s.tv_connected,
               label: statusLabel(s.status, s.current_round, s.round_count),
             });
           }
@@ -169,6 +174,8 @@ export default function BlinkTwiceEntryPage() {
         status: row.status,
         is_owner: row.is_owner,
         player_secret: row.player_secret,
+        tv_hosted: row.tv_hosted,
+        tv_connected: row.tv_connected,
         label: statusLabel(row.status, row.current_round, row.round_count),
       });
     }
@@ -211,7 +218,9 @@ export default function BlinkTwiceEntryPage() {
   const joinFull = !!joinPreview && joinPreview.players.length >= joinPreview.max_players;
   const alreadySeated = joinCode.length === 4 && !!loadPlayerToken(joinCode);
 
-  async function continueRoom(target: Pick<ResumeTarget, "short_code" | "status" | "is_owner" | "player_secret">) {
+  async function continueRoom(
+    target: Pick<ResumeTarget, "short_code" | "status" | "is_owner" | "player_secret" | "tv_hosted">,
+  ) {
     setBusy(true);
     setError(null);
     try {
@@ -226,6 +235,14 @@ export default function BlinkTwiceEntryPage() {
         savePlayerToken(target.short_code, target.player_secret);
       }
       if (!loadPlayerToken(target.short_code)) {
+        if (target.is_owner && target.tv_hosted) {
+          navigate(`/blinktwice/tv/${target.short_code}`);
+          return;
+        }
+        if (target.is_owner) {
+          navigate(`/blinktwice/join/${target.short_code}`);
+          return;
+        }
         throw new Error("No seat found for this room on this device.");
       }
       navigate(roomPath(target.short_code, status));
@@ -245,8 +262,24 @@ export default function BlinkTwiceEntryPage() {
     setError(null);
     try {
       const token = isAuthenticated ? await getApiAccessToken() : null;
+      if (token) {
+        const rejoined = await rejoinBlinkTwiceSession(joinCode, token);
+        if (rejoined) {
+          savePlayerToken(rejoined.session_code, rejoined.player_secret);
+          if (rejoined.host_secret) saveHostToken(rejoined.session_code, rejoined.host_secret);
+          navigate(roomPath(rejoined.session_code, rejoined.status ?? joinPreview?.status ?? "lobby"));
+          return;
+        }
+      }
+      if (joinStarted) {
+        setError(
+          "That game has already started. New players can't join. If you were already playing, sign in with the same account or tap Resume above.",
+        );
+        return;
+      }
       const res = await joinBlinkTwiceSession(joinCode, trimmedName, token);
       savePlayerToken(res.session_code, res.player_secret);
+      if (res.host_secret) saveHostToken(res.session_code, res.host_secret);
       navigate(`/blinktwice/lobby/${res.session_code}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Unable to join.");
@@ -262,10 +295,25 @@ export default function BlinkTwiceEntryPage() {
       const token = await getApiAccessToken();
       const res = await createBlinkTwiceSession(token, trimmedName ? { display_name: trimmedName } : {});
       saveHostToken(res.short_code, res.host_secret);
-      savePlayerToken(res.short_code, res.player_secret);
+      if (res.player_secret) savePlayerToken(res.short_code, res.player_secret);
       navigate(`/blinktwice/lobby/${res.short_code}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Unable to create a game.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleCreateTv() {
+    setBusy(true);
+    setError(null);
+    try {
+      const token = await getApiAccessToken();
+      const res = await createBlinkTwiceSession(token, { tv_hosted: true });
+      saveHostToken(res.short_code, res.host_secret);
+      navigate(`/blinktwice/tv/${res.short_code}`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to create a TV room.");
     } finally {
       setBusy(false);
     }
@@ -316,6 +364,16 @@ export default function BlinkTwiceEntryPage() {
             {statusLabel(row.status, row.current_round, row.round_count)}
           </Text>
         )}
+        {!isMobile && !ended && !row.tv_connected ? (
+          <PondButton
+            size="sm"
+            variant="outline"
+            disabled={busy}
+            onClick={() => navigate(`/blinktwice/tv/${row.short_code}`)}
+          >
+            Open TV scoreboard
+          </PondButton>
+        ) : null}
         {row.player_secret || row.is_owner ? (
           <PondButton size="sm" variant={ended ? "outline" : "solid"} disabled={busy} onClick={() => void continueRoom(row)}>
             {ended ? "Results" : "Open"}
@@ -359,10 +417,10 @@ export default function BlinkTwiceEntryPage() {
                       👀 Blink Twice
                     </Heading>
                     <Text fontSize={APP_TEXT_SIZES.body} lineHeight="tall">
-                      A ransom-note party game for 3–8 phones (or 2 in exhibition). Everyone gets a
-                      pile of cut-out words, answers the same prompt by arranging magnets on their
-                      board, then reads their note aloud. Standard games rank everyone else&apos;s
-                      notes; exhibition skips scoring.
+                      A ransom-note party game for 2–8 phones. Everyone gets a pile of cut-out
+                      words, answers the same prompt by arranging magnets on their board, then
+                      reads their note aloud. Competitive Mode ranks the notes. Casual Mode skips
+                      scoring.
                     </Text>
                   </Stack>
                   {isStaff ? (
@@ -387,9 +445,21 @@ export default function BlinkTwiceEntryPage() {
                   <Text fontSize={APP_TEXT_SIZES.body}>
                     Resume <b>{t.short_code}</b> · {t.label}
                   </Text>
-                  <PondButton size="sm" disabled={busy} onClick={() => void continueRoom(t)}>
-                    Resume
-                  </PondButton>
+                  <HStack gap="2">
+                    {!isMobile && t.status !== "ended" && !t.tv_connected ? (
+                      <PondButton
+                        size="sm"
+                        variant="outline"
+                        disabled={busy}
+                        onClick={() => navigate(`/blinktwice/tv/${t.short_code}`)}
+                      >
+                        Open TV scoreboard
+                      </PondButton>
+                    ) : null}
+                    <PondButton size="sm" disabled={busy} onClick={() => void continueRoom(t)}>
+                      Resume
+                    </PondButton>
+                  </HStack>
                 </HStack>
               ))}
             </Stack>
@@ -471,14 +541,20 @@ export default function BlinkTwiceEntryPage() {
               {canHost ? (
                 <Stack gap="3">
                   <Text fontSize={APP_TEXT_SIZES.body}>
-                    Create a room and share the code. You play too — there&apos;s no TV. Pick the
-                    number of rounds and tiles in the lobby.
+                    Create a room and share the code. You play on this phone. A TV scoreboard is
+                    optional. Pick Competitive or Casual and the number of rounds in the lobby.
+                    Casual starts at 2 players; Competitive needs 3.
                   </Text>
                   {nameField}
                   <BlinkTwiceError message={tab === "host" ? error : null} />
-                  <PondButton alignSelf="flex-start" loading={busy} onClick={() => void handleCreate()}>
-                    Create room
-                  </PondButton>
+                  <HStack gap="2" flexWrap="wrap">
+                    <PondButton loading={busy} onClick={() => void handleCreate()}>
+                      Create room
+                    </PondButton>
+                    <PondButton variant="outline" loading={busy} onClick={() => void handleCreateTv()}>
+                      Host on TV
+                    </PondButton>
+                  </HStack>
                 </Stack>
               ) : (
                 <Text fontSize={APP_TEXT_SIZES.body} color="fg.muted">

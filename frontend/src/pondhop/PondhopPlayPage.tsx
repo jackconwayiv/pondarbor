@@ -88,6 +88,7 @@ export default function PondhopPlayPage() {
   const [helpOpen, setHelpOpen] = useState(false);
   const [drawOpen, setDrawOpen] = useState(false);
   const [logOpen, setLogOpen] = useState(false);
+  const [surrenderOpen, setSurrenderOpen] = useState(false);
   const [headline, setHeadline] = useState("Waiting for the pond…");
   const logTopRef = useRef<HTMLDivElement | null>(null);
   const [playingBeat, setPlayingBeat] = useState(false);
@@ -387,12 +388,13 @@ export default function PondhopPlayPage() {
     inspect && "card" in inspect ? inspect.card : inspect;
 
   const ended = session?.status === "ended" || !!session?.state.ended;
-  const resultText = ended ? resultHeadline(session?.state.result, you?.player_id) : null;
   const mustDraw = pending?.kind === "draw_fly" && myTurn && !locked;
   const yourShore = you?.shore ?? [];
   const opponentShore = opponent?.shore ?? [];
   const opponentName =
     session?.players.find((p) => p.id === opponent?.player_id)?.display_name ?? "Opponent";
+  const resultText = ended ? resultHeadline(session?.state.result, you?.player_id, opponentName) : null;
+  const canSurrender = session?.status === "playing" && !ended;
   const idleHeadline = game ? turnHeadline(myTurn, opponentName) : "Waiting for the pond…";
   const promptHeadline =
     !playingBeat && pending?.kind === "draw_fly" && myTurn
@@ -453,7 +455,8 @@ export default function PondhopPlayPage() {
 
           <div className="pondhop-scores">
             <span className="pondhop-scores__opp">
-              {opponentName}: {opponent?.score ?? 0}
+              <span className="pondhop-scores__name">{opponentName}</span>
+              <span className="pondhop-scores__value">: {opponent?.score ?? 0}</span>
             </span>
             <div className="pondhop-toggles">
               <PondButton className="pondhop-draw-toggle" onClick={() => setDrawOpen(true)}>
@@ -462,6 +465,16 @@ export default function PondhopPlayPage() {
               <PondButton className="pondhop-draw-toggle" onClick={() => setLogOpen(true)}>
                 Action Log
               </PondButton>
+              {canSurrender ? (
+                <PondButton
+                  className="pondhop-draw-toggle"
+                  colorPalette="nautical"
+                  disabled={busy}
+                  onClick={() => setSurrenderOpen(true)}
+                >
+                  Surrender
+                </PondButton>
+              ) : null}
             </div>
             <span className="pondhop-scores__you">You: {you?.score ?? 0}</span>
           </div>
@@ -661,6 +674,37 @@ export default function PondhopPlayPage() {
             ) : inspectCard ? (
               <FrogCardView card={inspectCard} mine={inspectMine} large />
             ) : null}
+          </Stack>
+        </AppModal>
+
+        <AppModal
+          open={surrenderOpen && canSurrender}
+          onOpenChange={setSurrenderOpen}
+          title="Surrender?"
+          size="sm"
+        >
+          <Stack gap="3">
+            <Text fontSize={APP_TEXT_SIZES.body}>
+              This ends the game. You take a Defeat and {opponentName} gets a Victory.
+            </Text>
+            <HStack justify="flex-end" gap="2">
+              <PondButton colorPalette="sky" disabled={busy} onClick={() => setSurrenderOpen(false)}>
+                Cancel
+              </PondButton>
+              <PondButton
+                colorPalette="nautical"
+                disabled={busy}
+                loading={busy}
+                onClick={() =>
+                  void act({ type: "surrender" }).then(() => {
+                    setSurrenderOpen(false);
+                    setDrawOpen(false);
+                  })
+                }
+              >
+                Surrender
+              </PondButton>
+            </HStack>
           </Stack>
         </AppModal>
 

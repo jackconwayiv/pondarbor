@@ -27,6 +27,12 @@ def commit_session(session: PondhopSession, state: dict) -> None:
     session.refresh_from_db()
 
 
+def session_open_until(session: PondhopSession):
+    if session.status not in (Status.LOBBY, Status.PLAYING) or session.updated_at is None:
+        return None
+    return session.updated_at + timedelta(hours=constants.STALE_SESSION_AGE_HOURS)
+
+
 def close_stale_sessions() -> None:
     cutoff = timezone.now() - timedelta(hours=constants.STALE_SESSION_AGE_HOURS)
     stale = PondhopSession.objects.filter(

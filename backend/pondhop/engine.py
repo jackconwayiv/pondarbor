@@ -271,6 +271,35 @@ def _end_game(state: dict, *, actor_id: int) -> None:
     append_event(state, "game_end", headline, state["result"])
 
 
+def surrender(state: dict, player_id: int) -> dict:
+    """Concede the game on either turn. Counts as Defeat for the player and Victory for the opponent."""
+    state = copy.deepcopy(state)
+    if state.get("ended"):
+        raise PondhopError("This game has ended.")
+    loser_id = int(player_id)
+    if loser_id not in [int(pid) for pid in state.get("player_ids") or []]:
+        raise PondhopError("You are not seated in this game.")
+    winner_id = other_player_id(state, loser_id)
+    state["pending"] = None
+    state["ended"] = True
+    state["ended_reason"] = constants.ENDED_VICTORY
+    state["result"] = {
+        "winner_id": winner_id,
+        "loser_id": loser_id,
+        "winner_tag": "victory",
+        "loser_tag": "defeat",
+        "scores": {
+            str(loser_id): int(player_state(state, loser_id)["score"]),
+            str(winner_id): int(player_state(state, winner_id)["score"]),
+        },
+        "exhausted_player_id": None,
+        "surrendered_player_id": loser_id,
+    }
+    headline = f"{_player_name(state, loser_id)} surrenders. {_player_name(state, winner_id)} wins by Victory!"
+    append_event(state, "game_end", headline, state["result"])
+    return state
+
+
 def start_game(
     *,
     players: list[tuple[int, str, int]],

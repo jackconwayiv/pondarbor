@@ -15,7 +15,7 @@ from users.permissions import IsApprovedUser
 from pondhop import constants
 from pondhop.computer import difficulty_name
 from pondhop.endgame import full_lifetime_stats_for_user, record_completed_game_and_achievements
-from pondhop.engine import PondhopError, apply_action
+from pondhop.engine import PondhopError, apply_action, surrender
 from pondhop.gameplay import (
     IN_GAME_STATUSES,
     apply_computer_burst_if_needed,
@@ -23,6 +23,7 @@ from pondhop.gameplay import (
     commit_session,
     hand_view,
     ordered_players,
+    session_open_until,
     start_session_game,
 )
 from pondhop.models import PondhopPlayer, PondhopSession
@@ -277,6 +278,7 @@ def _serialize_my_session_row(session: PondhopSession, user_id: int) -> dict:
         "status": session.status,
         "created_at": session.created_at,
         "updated_at": session.updated_at,
+        "open_until": session_open_until(session),
         "is_owner": session.owner_id == user_id,
         "player_names": [p.display_name for p in players],
         "ended_reason": session.ended_reason,
@@ -447,7 +449,12 @@ def _act_play(session, actor, data, state):
     if session.status != Status.PLAYING:
         return _bad("The table is not in play.")
     try:
-        new_state = apply_action(state, actor.id, data)
+        if data.get("type") == "surrender":
+            if actor.is_computer:
+                return _bad("The computer cannot surrender.")
+            new_state = surrender(state, actor.id)
+        else:
+            new_state = apply_action(state, actor.id, data)
     except PondhopError as exc:
         return _bad(exc.message, exc.status_code)
     state.clear()

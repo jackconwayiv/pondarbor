@@ -66,7 +66,8 @@ export type PondhopResult = {
   winner_tag: string;
   loser_tag: string;
   scores: Record<string, number>;
-  exhausted_player_id: number;
+  exhausted_player_id: number | null;
+  surrendered_player_id?: number;
 };
 
 export type PondhopGameState = {
@@ -115,6 +116,7 @@ export type PondhopSessionState = {
   state: PondhopGameState;
   created_at: string;
   updated_at: string;
+  open_until?: string | null;
   is_solo?: boolean;
   computer_difficulty?: PondhopComputerDifficulty | null;
 };
@@ -144,6 +146,7 @@ export type PondhopMySessionRow = {
   status: PondhopStatus;
   created_at: string;
   updated_at: string;
+  open_until?: string | null;
   is_owner: boolean;
   player_names: string[];
   ended_reason: string;

@@ -1,7 +1,9 @@
 import random
+from datetime import timedelta
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
+from django.utils.dateparse import parse_datetime
 from rest_framework.test import APIClient
 
 from pondhop.constants import DECK_CODES, SHORE_CAPACITY
@@ -14,6 +16,7 @@ from pondhop.engine import (
     parse_card,
     public_hand_view,
     start_game,
+    surrender,
 )
 from achievements.models import UserAchievement
 from pondhop.endgame import record_completed_game, record_completed_game_and_achievements
@@ -383,6 +386,73 @@ class SessionApiTests(TestCase):
         session = PondhopSession.objects.get(short_code=code)
         self.assertIn(session.state["first_player_id"], [p.id for p in session.players.all()])
 
+    def test_open_until_is_24_hours_after_last_update(self):
+        self.client.force_authenticate(self.host)
+        created = self.client.post("/api/v1/pondhop/sessions/", {"display_name": "Host"}, format="json")
+        code = created.json()["short_code"]
+        session = PondhopSession.objects.get(short_code=code)
+        expected = session.updated_at + timedelta(hours=24)
+        mine = self.client.get("/api/v1/pondhop/sessions/mine/").json()
+        self.assertEqual(parse_datetime(mine["open_lobby"][0]["open_until"]), expected)
+        public = APIClient().get(f"/api/v1/pondhop/sessions/{code}/").json()
+        self.assertEqual(parse_datetime(public["open_until"]), expected)
+        ended = self.client.post(
+            f"/api/v1/pondhop/sessions/{code}/action/",
+            {"type": "end_game"},
+            format="json",
+            HTTP_X_PONDHOP_HOST_TOKEN=created.json()["host_secret"],
+        )
+        self.assertIsNone(ended.json()["open_until"])
+
+    def test_surrender_off_turn_counts_as_defeat_and_victory(self):
+        guest_user = _approved_user("pondhop-surrender@example.com")
+        self.client.force_authenticate(self.host)
+        created = self.client.post("/api/v1/pondhop/sessions/", {"display_name": "Host"}, format="json").json()
+        code = created["short_code"]
+        guest_client = APIClient()
+        guest_client.force_authenticate(guest_user)
+        joined = guest_client.post(
+            f"/api/v1/pondhop/sessions/{code}/join/", {"display_name": "Guest"}, format="json"
+        ).json()
+        url = f"/api/v1/pondhop/sessions/{code}/action/"
+        early = guest_client.post(
+            url, {"type": "surrender"}, format="json", HTTP_X_PONDHOP_PLAYER_TOKEN=joined["player_secret"]
+        )
+        self.assertEqual(early.status_code, 400)
+        self.client.post(
+            url,
+            {"type": "start_game"},
+            format="json",
+            HTTP_X_PONDHOP_HOST_TOKEN=created["host_secret"],
+            HTTP_X_PONDHOP_PLAYER_TOKEN=created["player_secret"],
+        )
+        session = PondhopSession.objects.get(short_code=code)
+        session.state["turn_player_id"] = created["player"]["id"]
+        session.state["pending"] = {"kind": "draw_fly", "player_id": created["player"]["id"]}
+        session.save(update_fields=["state", "updated_at"])
+
+        resp = guest_client.post(
+            url, {"type": "surrender"}, format="json", HTTP_X_PONDHOP_PLAYER_TOKEN=joined["player_secret"]
+        )
+        self.assertEqual(resp.status_code, 200, resp.content)
+        body = resp.json()
+        self.assertEqual(body["status"], "ended")
+        self.assertEqual(body["ended_reason"], "victory")
+        result = body["state"]["result"]
+        self.assertEqual(result["winner_id"], created["player"]["id"])
+        self.assertEqual(result["surrendered_player_id"], joined["player"]["id"])
+        self.assertIsNone(body["state"]["pending"])
+        self.assertEqual(PondhopUserStats.objects.get(user=self.host).victory_wins, 1)
+        self.assertEqual(PondhopUserStats.objects.get(user=guest_user).defeat_losses, 1)
+
+    def test_surrender_is_not_a_legal_action(self):
+        state = _started()
+        actor = int(state["turn_player_id"])
+        self.assertFalse(any(a["type"] == "surrender" for a in legal_actions(state, actor)))
+        after = surrender(state, actor)
+        self.assertFalse(state["ended"])
+        self.assertEqual(after["result"]["loser_id"], actor)
+
 
 def _ended_state(*, winner_id: int, loser_id: int, events: list[dict] | None = None) -> dict:
     return {
@@ -689,6 +759,24 @@ class ComputerOpponentTests(TestCase):
         if int(ready_state["first_player_id"]) == int(body["players"][1]["id"]):
             self.assertGreater(len(ready_state["events"]), 1)
             self.assertTrue(ready_state["your_turn"] or ready_state.get("ended"))
+
+    def test_solo_surrender_counts_as_computer_defeat(self):
+        body = self.client.post(
+            "/api/v1/pondhop/sessions/solo/",
+            {"display_name": "Host", "difficulty": "easy"},
+            format="json",
+        ).json()
+        resp = self.client.post(
+            f"/api/v1/pondhop/sessions/{body['short_code']}/action/",
+            {"type": "surrender"},
+            format="json",
+            HTTP_X_PONDHOP_PLAYER_TOKEN=body["player_secret"],
+        )
+        self.assertEqual(resp.status_code, 200, resp.content)
+        self.assertEqual(resp.json()["state"]["result"]["winner_id"], body["players"][1]["id"])
+        stats = PondhopUserStats.objects.get(user=self.host)
+        self.assertEqual(stats.computer_defeat_losses, 1)
+        self.assertEqual(stats.games_completed, 0)
 
     def test_computer_can_finish_a_seeded_game(self):
         for difficulty in ("easy", "medium", "hard"):

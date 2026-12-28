@@ -21,7 +21,7 @@ import {
 } from "./api";
 import { PondhopHowToPlay } from "./PondhopHowToPlay";
 import PondhopLifetimeStatsPanel from "./PondhopLifetimeStatsPanel";
-import { sanitizeDisplayNameInput, sanitizeRoomCodeInput, statusLabel } from "./pondhopUi";
+import { formatOpenUntil, sanitizeDisplayNameInput, sanitizeRoomCodeInput, statusLabel } from "./pondhopUi";
 import type {
   PondhopComputerDifficulty,
   PondhopMySessionRow,
@@ -56,6 +56,20 @@ function continueLabel(row: PondhopMySessionRow): string {
   return `${row.short_code} · ${statusLabel(row.status)}`;
 }
 
+function ContinueSummary({ label, openUntil }: { label: string; openUntil?: string | null }) {
+  const expiry = formatOpenUntil(openUntil);
+  return (
+    <Stack gap="0" minW="0">
+      <Text fontSize={APP_TEXT_SIZES.body}>{label}</Text>
+      {expiry ? (
+        <Text fontSize={APP_TEXT_SIZES.helper} color="fg.muted">
+          {expiry}
+        </Text>
+      ) : null}
+    </Stack>
+  );
+}
+
 export default function PondhopEntryPage() {
   const navigate = useNavigate();
   const { sessionUser, isAuthenticated, getApiAccessToken } = useAppSession();
@@ -70,6 +84,7 @@ export default function PondhopEntryPage() {
   const [joinNotFound, setJoinNotFound] = useState(false);
   const [mine, setMine] = useState<PondhopMySessionsResponse | null>(null);
   const [guestCodes, setGuestCodes] = useState<string[]>([]);
+  const [guestOpenUntil, setGuestOpenUntil] = useState<Record<string, string | null>>({});
   const [soloDifficulty, setSoloDifficulty] = useState<PondhopComputerDifficulty>("medium");
 
   useEffect(() => {
@@ -129,6 +144,31 @@ export default function PondhopEntryPage() {
     const rows = [...(mine?.in_progress ?? []), ...(mine?.open_lobby ?? [])];
     return rows.slice(0, 4);
   }, [mine]);
+
+  const storedOnlyCodes = useMemo(
+    () => guestCodes.filter((code) => !resumeRows.some((row) => row.short_code === code)),
+    [guestCodes, resumeRows],
+  );
+
+  useEffect(() => {
+    if (tab !== "continue" || storedOnlyCodes.length === 0) return;
+    let cancelled = false;
+    void Promise.all(
+      storedOnlyCodes.map(async (code) => {
+        try {
+          const s = await fetchPondhopSession(code);
+          return [code, s?.open_until ?? null] as const;
+        } catch {
+          return [code, null] as const;
+        }
+      }),
+    ).then((entries) => {
+      if (!cancelled) setGuestOpenUntil(Object.fromEntries(entries));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [tab, storedOnlyCodes]);
 
   const trimmedName = name.trim();
   const alreadySeated = joinCode.length === 4 && !!loadPlayerToken(joinCode);
@@ -328,11 +368,10 @@ export default function PondhopEntryPage() {
                 ) : null}
                 {resumeRows.map((row) => (
                   <HStack key={row.short_code} justify="space-between">
-                    <Text fontSize={APP_TEXT_SIZES.body}>
-                      {continueLabel(row)}
-                    </Text>
+                    <ContinueSummary label={continueLabel(row)} openUntil={row.open_until} />
                     <PondButton
                       size="sm"
+                      flexShrink={0}
                       disabled={busy}
                       onClick={() =>
                         void continueRoom(row.short_code, row.status, row.is_owner, row.player_secret)
@@ -342,13 +381,13 @@ export default function PondhopEntryPage() {
                     </PondButton>
                   </HStack>
                 ))}
-                {guestCodes
-                  .filter((code) => !resumeRows.some((row) => row.short_code === code))
+                {storedOnlyCodes
                   .map((code) => (
                     <HStack key={code} justify="space-between">
-                      <Text fontSize={APP_TEXT_SIZES.body}>{code}</Text>
+                      <ContinueSummary label={code} openUntil={guestOpenUntil[code]} />
                       <PondButton
                         size="sm"
+                        flexShrink={0}
                         disabled={busy}
                         onClick={() => void continueRoom(code, "lobby", false, loadPlayerToken(code))}
                       >

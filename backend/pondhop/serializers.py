@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from pondhop.gameplay import public_lobby_state
+from pondhop.gameplay import public_lobby_state, session_open_until
 from pondhop.models import PondhopPlayer, PondhopSession
 from pondhop.validators import validate_display_name
 
@@ -67,6 +67,7 @@ ACTION_TYPES = [
     "leave_game",
     "end_game",
     "table_ready",
+    "surrender",
     "play_shore",
     "advance",
     "score_frog",
@@ -118,6 +119,7 @@ class PondhopSessionPublicSerializer(serializers.ModelSerializer):
     players = serializers.SerializerMethodField()
     min_players = serializers.SerializerMethodField()
     max_players = serializers.SerializerMethodField()
+    open_until = serializers.SerializerMethodField()
 
     class Meta:
         model = PondhopSession
@@ -128,6 +130,7 @@ class PondhopSessionPublicSerializer(serializers.ModelSerializer):
             "ended_reason",
             "created_at",
             "updated_at",
+            "open_until",
             "players",
             "min_players",
             "max_players",
@@ -154,6 +157,10 @@ class PondhopSessionPublicSerializer(serializers.ModelSerializer):
         from pondhop.constants import MAX_PLAYERS
 
         return MAX_PLAYERS
+
+    def get_open_until(self, obj: PondhopSession):
+        open_until = session_open_until(obj)
+        return serializers.DateTimeField().to_representation(open_until) if open_until else None
 
     def to_representation(self, instance):
         data = super().to_representation(instance)

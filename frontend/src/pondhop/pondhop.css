@@ -104,6 +104,21 @@
   white-space: nowrap;
 }
 
+.pondhop-scores__opp {
+  display: flex;
+}
+
+.pondhop-scores__name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pondhop-scores__value {
+  flex-shrink: 0;
+  white-space: pre;
+}
+
 .pondhop-scores__you {
   text-align: right;
 }
@@ -176,8 +191,26 @@
 
 .pondhop-scores .pondhop-draw-toggle {
   height: 1.55rem;
+  min-width: 0;
   padding-inline: 0.45rem;
   font-size: 0.7rem;
+  white-space: nowrap;
+}
+
+@media (max-width: 767px) {
+  .pondhop-scores {
+    gap: 0.2rem;
+    font-size: 0.68rem;
+  }
+
+  .pondhop-toggles {
+    gap: 0.18rem;
+  }
+
+  .pondhop-scores .pondhop-draw-toggle {
+    padding-inline: 0.3rem;
+    font-size: 0.62rem;
+  }
 }
 
 .pondhop-log {

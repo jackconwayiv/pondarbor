@@ -38,3 +38,11 @@ DECK_CODES = (
 )
 
 CENTER_FLY_PADS = (4, 5, 6)
+
+COMPUTER_DIFFICULTIES = ("easy", "medium", "hard")
+COMPUTER_DIFFICULTY_NAMES = {
+    "easy": "Easy",
+    "medium": "Medium",
+    "hard": "Hard",
+}
+DEFAULT_COMPUTER_DIFFICULTY = "medium"

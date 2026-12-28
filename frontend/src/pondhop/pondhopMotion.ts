@@ -262,7 +262,7 @@ export function flightForEvent(
       cardId: cardId || undefined,
       fromSelector: source === "deck" ? `[data-ph-zone="draw-deck"]` : `[data-ph-draw="${index}"]`,
       toSelector: mine ? `[data-ph-zone="hand"]` : `[data-ph-zone="opp-shore"]`,
-      kind: "frog",
+      kind: mine || card ? "frog" : "back",
       mine,
       card,
     };

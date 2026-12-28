@@ -1072,6 +1072,7 @@ def _count_completed_pondhop_sessions_for_user(user_id: int) -> int:
             ended_reason__in=("victory", "exhaustion"),
             players__user_id=user_id,
             stats_recorded_at__isnull=False,
+            is_solo=False,
         )
         .distinct()
         .count()
@@ -1089,7 +1090,7 @@ def evaluate_after_pondhop_session_ended(session_id: int) -> None:
     from pondhop.models import PondhopPlayer, PondhopSession
 
     session = PondhopSession.objects.filter(pk=session_id).first()
-    if session is None or not is_rules_complete(session):
+    if session is None or not is_rules_complete(session) or session.is_solo:
         return
 
     player_user_ids = list(

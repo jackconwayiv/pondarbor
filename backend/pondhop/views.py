@@ -13,10 +13,12 @@ from rest_framework.response import Response
 from users.permissions import IsApprovedUser
 
 from pondhop import constants
+from pondhop.computer import difficulty_name
 from pondhop.endgame import full_lifetime_stats_for_user, record_completed_game_and_achievements
 from pondhop.engine import PondhopError, apply_action
 from pondhop.gameplay import (
     IN_GAME_STATUSES,
+    apply_computer_burst_if_needed,
     close_stale_sessions,
     commit_session,
     hand_view,
@@ -31,6 +33,7 @@ from pondhop.serializers import (
     PondhopPlayerSerializer,
     PondhopSessionPublicSerializer,
     SessionActionSerializer,
+    SoloSessionSerializer,
     players_serializer_context,
 )
 from pondhop.validators import display_name_from_profile
@@ -187,6 +190,66 @@ def create_session(request):
     return Response(body, status=status.HTTP_201_CREATED)
 
 
+def _host_display_name(request, raw_name: str) -> str:
+    from users.models import Profile
+
+    display_name = raw_name or ""
+    if display_name:
+        return display_name
+    profile = Profile.objects.filter(user_id=request.user.id).first()
+    raw = (getattr(profile, "display_name", "") or "") or (request.user.first_name or "")
+    return display_name_from_profile(raw)
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated, IsApprovedUser])
+def create_solo_session(request):
+    close_stale_sessions()
+    serializer = SoloSessionSerializer(data=request.data)
+    serializer.is_valid(raise_exception=True)
+    data = serializer.validated_data
+    difficulty = data.get("difficulty") or constants.DEFAULT_COMPUTER_DIFFICULTY
+    display_name = _host_display_name(request, data.get("display_name") or "")
+    computer_name = difficulty_name(difficulty)
+    if display_name.casefold() == computer_name.casefold():
+        return _bad("Choose a name other than the computer difficulty.")
+
+    with transaction.atomic():
+        session = PondhopSession.objects.create(
+            short_code=_generate_short_code(),
+            status=Status.LOBBY,
+            owner=request.user,
+            is_solo=True,
+            computer_difficulty=difficulty,
+        )
+        host = PondhopPlayer.objects.create(
+            session=session,
+            user=request.user,
+            display_name=display_name,
+            avatar_emoji=_pick_avatar_emoji([]),
+            seat_order=0,
+        )
+        computer = PondhopPlayer.objects.create(
+            session=session,
+            user=None,
+            display_name=computer_name,
+            avatar_emoji=_pick_avatar_emoji([host]),
+            seat_order=1,
+            is_computer=True,
+        )
+        session.state = {"host_player_id": host.id}
+        players = [host, computer]
+        state = start_session_game(session, players)
+        session.state = state
+        session.save(update_fields=["status", "state", "ended_reason", "updated_at"])
+
+    body = _session_payload(session, players, host)
+    body["host_secret"] = str(session.host_secret)
+    body["player_secret"] = str(host.player_secret)
+    body["player"] = _player_payload(session, host)
+    return Response(body, status=status.HTTP_201_CREATED)
+
+
 @api_view(["POST"])
 @permission_classes([IsAuthenticated, IsApprovedUser])
 def resume_host_session(request, code: str):
@@ -218,6 +281,8 @@ def _serialize_my_session_row(session: PondhopSession, user_id: int) -> dict:
         "player_names": [p.display_name for p in players],
         "ended_reason": session.ended_reason,
         "player_secret": str(mine.player_secret) if mine else None,
+        "is_solo": bool(session.is_solo),
+        "computer_difficulty": session.computer_difficulty or None,
     }
 
 
@@ -266,6 +331,8 @@ def join_session(request, code: str):
 
     with transaction.atomic():
         session = _load_session_locked(code)
+        if session.is_solo:
+            return _bad("This is a computer game.")
         if session.status != Status.LOBBY:
             if session.status == Status.ENDED:
                 return _bad("This game has closed.")
@@ -313,6 +380,19 @@ def session_state(request, code: str):
     resp = Response(_session_payload(session, ordered_players(session)))
     resp["ETag"] = f'"{session.state_version}"'
     return resp
+
+
+def _mark_table_ready_and_run_computer(session, state, players):
+    if not session.is_solo:
+        return _bad("This table is not a computer game.")
+    if session.status != Status.PLAYING:
+        return None
+    state["human_table_loaded"] = True
+    next_state = apply_computer_burst_if_needed(session, state, players)
+    if next_state is not state:
+        state.clear()
+        state.update(next_state)
+    return None
 
 
 @api_view(["GET"])
@@ -408,12 +488,18 @@ def session_action(request, code: str):
             err = _act_leave_game(session, state, actor)
         elif action_type == "end_game":
             err = _act_end_game(session, state)
+        elif action_type == "table_ready":
+            err = _mark_table_ready_and_run_computer(session, state, players)
         else:
             err = _act_play(session, actor, data, state)
         if err is not None:
             transaction.set_rollback(True)
             return err
 
+        if action_type not in HOST_ACTIONS and action_type not in ("leave_game", "table_ready"):
+            if session.is_solo:
+                state["human_table_loaded"] = True
+            state = apply_computer_burst_if_needed(session, state, players)
         commit_session(session, state)
         session_id = session.id
         if session.status == Status.ENDED:

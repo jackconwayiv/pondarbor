@@ -24,6 +24,8 @@ COUNTER_FIELDS = (
     "formations_3",
 )
 
+COMPUTER_COUNTER_FIELDS = tuple(f"computer_{name}" for name in COUNTER_FIELDS)
+
 COMPLETED_REASONS = frozenset((constants.ENDED_VICTORY, constants.ENDED_EXHAUSTION))
 
 
@@ -112,19 +114,33 @@ def record_completed_game(session: PondhopSession, players: list[PondhopPlayer] 
         PondhopPlayer.objects.filter(session_id=session.id).order_by("seat_order", "id")
     )
     for player in seats:
+        if player.is_computer:
+            continue
         won = int(player.id) == winner_id
         counts = scoring_counts_for_player(state, player.id)
-        bump_user_stats(
-            player.user_id,
-            games_completed=1,
-            wins=1 if won else 0,
-            losses=0 if won else 1,
-            **result_split_for_player(session.ended_reason, won),
-            **counts,
-        )
+        split = result_split_for_player(session.ended_reason, won)
+        if session.is_solo:
+            bump_user_stats(
+                player.user_id,
+                computer_games_completed=1,
+                computer_wins=1 if won else 0,
+                computer_losses=0 if won else 1,
+                **{f"computer_{key}": value for key, value in split.items()},
+                **{f"computer_{key}": value for key, value in counts.items()},
+            )
+        else:
+            bump_user_stats(
+                player.user_id,
+                games_completed=1,
+                wins=1 if won else 0,
+                losses=0 if won else 1,
+                **split,
+                **counts,
+            )
     session.stats_recorded_at = timezone.now()
     session.save(update_fields=["stats_recorded_at", "updated_at"])
-    mark_pondhop_completion_for_session_users(session.id)
+    if not session.is_solo:
+        mark_pondhop_completion_for_session_users(session.id)
     return True
 
 
@@ -138,7 +154,8 @@ def record_completed_game_and_achievements(session: PondhopSession) -> None:
 
 def full_lifetime_stats_for_user(user_id: int) -> dict:
     row = PondhopUserStats.objects.filter(user_id=user_id).first()
-    return {f: int(getattr(row, f)) if row else 0 for f in COUNTER_FIELDS}
+    fields = COUNTER_FIELDS + COMPUTER_COUNTER_FIELDS
+    return {f: int(getattr(row, f)) if row else 0 for f in fields}
 
 
 def backfill_pondhop_stats_from_history() -> None:

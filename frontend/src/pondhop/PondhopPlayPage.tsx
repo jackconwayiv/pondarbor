@@ -95,6 +95,7 @@ export default function PondhopPlayPage() {
   const [actingId, setActingId] = useState<string | null>(null);
   const [dragCard, setDragCard] = useState<PondhopCard | null>(null);
   const skipRefetchAtVersionRef = useRef(0);
+  const tableReadyRef = useRef(false);
   const seenSeqRef = useRef<number | null>(null);
   const queueRef = useRef<PondhopEvent[]>([]);
   const beatTimerRef = useRef<number | null>(null);
@@ -131,22 +132,32 @@ export default function PondhopPlayPage() {
       visualRef.current = next.state;
       const latest = events[events.length - 1];
       if (latest) setHeadline(latest.headline);
-      return;
-    }
-    const fresh = events.filter((event) => event.seq > (seenSeqRef.current ?? 0));
-    if (fresh.length) {
-      if (!visualRef.current) {
+    } else {
+      const fresh = events.filter((event) => event.seq > (seenSeqRef.current ?? 0));
+      if (fresh.length) {
+        if (!visualRef.current) {
+          setVisual(next.state);
+          visualRef.current = next.state;
+        }
+        queueRef.current.push(...fresh);
+        seenSeqRef.current = lastSeq(events);
+        pumpQueue();
+      } else if (!queueRef.current.length && beatTimerRef.current == null) {
         setVisual(next.state);
         visualRef.current = next.state;
       }
-      queueRef.current.push(...fresh);
-      seenSeqRef.current = lastSeq(events);
-      pumpQueue();
-      return;
     }
-    if (!queueRef.current.length && beatTimerRef.current == null) {
-      setVisual(next.state);
-      visualRef.current = next.state;
+    if (next.is_solo && next.status === "playing" && !tableReadyRef.current) {
+      tableReadyRef.current = true;
+      void postPondhopAction(roomCode, { type: "table_ready" }, { playerToken, hostToken })
+        .then((ready) => {
+          skipRefetchAtVersionRef.current = ready.state_version;
+          ingestSession(ready);
+        })
+        .catch((e) => {
+          tableReadyRef.current = false;
+          setError(e instanceof Error ? e.message : "Could not start the computer turn.");
+        });
     }
   }
 

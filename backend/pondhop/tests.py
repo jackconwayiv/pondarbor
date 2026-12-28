@@ -5,6 +5,7 @@ from django.test import TestCase
 from rest_framework.test import APIClient
 
 from pondhop.constants import DECK_CODES, SHORE_CAPACITY
+from pondhop.computer import advance_is_gift, choose_action, play_computer_burst, unseen_cards
 from pondhop.engine import (
     apply_action,
     build_deck,
@@ -128,6 +129,32 @@ class ActionTests(TestCase):
         self.assertEqual(view["players"]["2"]["hand"], [])
         self.assertGreaterEqual(view["opponent"]["hand_count"], 2)
         self.assertTrue(view["you"]["hand"])
+
+    def test_opponent_face_down_draw_hides_card_id(self):
+        state = _started()
+        actor = 1
+        card = parse_card("7654-389")
+        fly = state["board"]["4"]["fly"]
+        state["board"]["4"] = None
+        state["board"]["7"] = {"kind": "fly", "fly": fly}
+        state["turn_player_id"] = actor
+        state["pending"] = None
+        state["ended"] = False
+        state["seats"] = {"1": 0, "2": 1}
+        state["players"]["1"]["shore"] = [
+            {"card": card, "owner_id": 1, "stop_index": -1}
+        ]
+        state = apply_action(state, actor, {"type": "advance", "card_id": card["id"]})
+        drawn_id = state["deck"][0]["id"]
+        state = apply_action(state, actor, {"type": "draw_card", "source": "deck"})
+        own_view = public_hand_view(state, actor)
+        opp_view = public_hand_view(state, 2)
+        own_draw = next(event for event in own_view["events"] if event["type"] == "draw")
+        opp_draw = next(event for event in opp_view["events"] if event["type"] == "draw")
+        self.assertEqual(own_draw["payload"]["card_id"], drawn_id)
+        self.assertNotIn("card_id", opp_draw["payload"])
+        persisted = next(event for event in state["events"] if event["type"] == "draw")
+        self.assertEqual(persisted["payload"]["card_id"], drawn_id)
 
     def test_capture_and_gift(self):
         state = _started()
@@ -542,3 +569,180 @@ class LifetimeStatsTests(TestCase):
         self.assertEqual(empty.json()["formations_1"], 0)
         self.assertEqual(empty.json()["formations_2"], 0)
         self.assertEqual(empty.json()["formations_3"], 0)
+        self.assertEqual(empty.json()["computer_games_completed"], 0)
+        self.assertEqual(empty.json()["computer_wins"], 0)
+
+
+class ComputerOpponentTests(TestCase):
+    def setUp(self):
+        self.host = _approved_user("pondhop-cpu-host@example.com")
+        self.client = APIClient()
+        self.client.force_authenticate(self.host)
+
+    def test_choose_action_is_always_legal(self):
+        state = _started(3)
+        actor = int(state["turn_player_id"])
+        for difficulty in ("easy", "medium", "hard"):
+            action = choose_action(state, actor, difficulty, rng=random.Random(4))
+            legal = legal_actions(state, actor)
+            self.assertTrue(any(item["type"] == action["type"] for item in legal))
+            apply_action(state, actor, action)
+
+    def test_easy_avoids_gift_when_another_action_exists(self):
+        state = _started(5)
+        actor = 1
+        mover = parse_card("7423-145")
+        blocker = parse_card("9524-168")
+        state["turn_player_id"] = actor
+        state["pending"] = None
+        state["ended"] = False
+        state["seats"] = {"1": 0, "2": 1}
+        state["players"]["1"]["hand"] = [parse_card("8521-347")]
+        state["players"]["1"]["shore"] = [{"card": mover, "owner_id": 1, "stop_index": 0}]
+        state["board"]["7"] = None
+        state["board"]["4"] = {"kind": "frog", "frog": {"card": blocker, "owner_id": 1, "stop_index": 1}}
+        self.assertTrue(advance_is_gift(state, actor, mover["id"]))
+        action = choose_action(state, actor, "easy", rng=random.Random(1))
+        self.assertFalse(action.get("type") == "advance" and action.get("card_id") == mover["id"])
+
+    def test_medium_prefers_capture_over_quiet_hop(self):
+        state = _started(6)
+        actor = 1
+        mover = parse_card("7423-145")
+        prey = parse_card("9524-168")
+        quiet = parse_card("8531-269")
+        state["turn_player_id"] = actor
+        state["pending"] = None
+        state["ended"] = False
+        state["seats"] = {"1": 0, "2": 1}
+        state["players"]["1"]["hand"] = []
+        state["players"]["1"]["shore"] = [
+            {"card": mover, "owner_id": 1, "stop_index": 0},
+            {"card": quiet, "owner_id": 1, "stop_index": -1},
+        ]
+        state["board"]["4"] = {"kind": "frog", "frog": {"card": prey, "owner_id": 2, "stop_index": 1}}
+        action = choose_action(state, actor, "medium", rng=random.Random(2))
+        self.assertEqual(action["type"], "advance")
+        self.assertEqual(action["card_id"], mover["id"])
+
+    def test_hard_does_not_need_the_human_hand_identity(self):
+        state = _started(7)
+        computer = 2
+        human_ids = {card["id"] for card in state["players"]["1"]["hand"]}
+        unseen = {card["id"] for card in unseen_cards(state, computer)}
+        self.assertTrue(human_ids.issubset(unseen))
+        state["turn_player_id"] = computer
+        action = choose_action(state, computer, "hard", rng=random.Random(8))
+        apply_action(state, computer, action)
+
+    def test_broken_chooser_falls_back_to_legal_action(self):
+        state = _started(8)
+        actor = int(state["turn_player_id"])
+        from pondhop import computer as computer_mod
+
+        original = computer_mod._choose_medium
+        computer_mod._choose_medium = lambda *args, **kwargs: {"type": "not_a_move"}
+        try:
+            action = choose_action(state, actor, "medium", rng=random.Random(9))
+        finally:
+            computer_mod._choose_medium = original
+        apply_action(state, actor, action)
+
+    def test_solo_create_join_reject_and_table_ready(self):
+        created = self.client.post(
+            "/api/v1/pondhop/sessions/solo/",
+            {"display_name": "Host", "difficulty": "easy"},
+            format="json",
+        )
+        self.assertEqual(created.status_code, 201, created.content)
+        body = created.json()
+        self.assertTrue(body["is_solo"])
+        self.assertEqual(body["computer_difficulty"], "easy")
+        self.assertEqual(body["status"], "playing")
+        self.assertEqual(body["players"][1]["display_name"], "Easy")
+        self.assertTrue(body["players"][1]["is_computer"])
+        code = body["short_code"]
+        guest = APIClient()
+        joined = guest.post(
+            f"/api/v1/pondhop/sessions/{code}/join/",
+            {"display_name": "Guest"},
+            format="json",
+        )
+        self.assertEqual(joined.status_code, 400)
+        opening = self.client.get(
+            f"/api/v1/pondhop/sessions/{code}/hand/",
+            HTTP_X_PONDHOP_PLAYER_TOKEN=body["player_secret"],
+        )
+        self.assertEqual(opening.status_code, 200, opening.content)
+        opening_events = opening.json()["state"]["events"]
+        self.assertEqual([event["type"] for event in opening_events], ["game_start"])
+        ready = self.client.post(
+            f"/api/v1/pondhop/sessions/{code}/action/",
+            {"type": "table_ready"},
+            format="json",
+            HTTP_X_PONDHOP_PLAYER_TOKEN=body["player_secret"],
+        )
+        self.assertEqual(ready.status_code, 200, ready.content)
+        ready_state = ready.json()["state"]
+        self.assertTrue(ready_state.get("players"))
+        self.assertTrue(ready_state.get("board"))
+        if int(ready_state["first_player_id"]) == int(body["players"][1]["id"]):
+            self.assertGreater(len(ready_state["events"]), 1)
+            self.assertTrue(ready_state["your_turn"] or ready_state.get("ended"))
+
+    def test_computer_can_finish_a_seeded_game(self):
+        for difficulty in ("easy", "medium", "hard"):
+            state = start_game(players=[(1, "Host", 0), (2, difficulty.title(), 1)], rng=random.Random(11))
+            guard = 0
+            while not state.get("ended") and guard < 200:
+                guard += 1
+                actor = int(state["pending"]["player_id"]) if state.get("pending") else int(state["turn_player_id"])
+                if actor == 2:
+                    state = play_computer_burst(state, 2, difficulty, rng=random.Random(guard))
+                    continue
+                legal = legal_actions(state, actor)
+                self.assertTrue(legal)
+                state = apply_action(state, actor, legal[0])
+            self.assertTrue(state.get("ended"), difficulty)
+
+    def test_solo_stats_stay_off_human_counters_and_achievements(self):
+        session = PondhopSession.objects.create(
+            short_code="SOLO",
+            owner=self.host,
+            status="ended",
+            ended_reason="victory",
+            is_solo=True,
+            computer_difficulty="medium",
+        )
+        host_player = PondhopPlayer.objects.create(
+            session=session,
+            user=self.host,
+            display_name="Host",
+            avatar_emoji="🐸",
+            seat_order=0,
+        )
+        computer = PondhopPlayer.objects.create(
+            session=session,
+            user=None,
+            display_name="Medium",
+            avatar_emoji="🦉",
+            seat_order=1,
+            is_computer=True,
+        )
+        session.state = _ended_state(
+            winner_id=host_player.id,
+            loser_id=computer.id,
+            events=[{"type": "score_frog", "payload": {"player_id": host_player.id}}],
+        )
+        session.save(update_fields=["state", "updated_at"])
+        record_completed_game_and_achievements(session)
+        stats = PondhopUserStats.objects.get(user=self.host)
+        self.assertEqual(stats.games_completed, 0)
+        self.assertEqual(stats.wins, 0)
+        self.assertEqual(stats.computer_games_completed, 1)
+        self.assertEqual(stats.computer_wins, 1)
+        self.assertEqual(stats.computer_victory_wins, 1)
+        self.assertEqual(stats.computer_frogs_scored, 1)
+        self.assertFalse(
+            UserAchievement.objects.filter(user=self.host, achievement__slug="pondhop_bog_boss").exists()
+        )

@@ -607,9 +607,27 @@ def _score_formation(state: dict, player_id: int, card_id: str) -> None:
     )
 
 
+def _redact_events_for_viewer(events: list, player_id: int) -> list:
+    """Hide an opponent's face-down draw identity from this seat."""
+    redacted = []
+    for event in events or []:
+        item = copy.deepcopy(event)
+        payload = dict(item.get("payload") or {})
+        if (
+            item.get("type") == "draw"
+            and str(payload.get("source") or "") == "deck"
+            and int(payload.get("player_id") or 0) != int(player_id)
+        ):
+            payload.pop("card_id", None)
+        item["payload"] = payload
+        redacted.append(item)
+    return redacted
+
+
 def public_hand_view(state: dict, player_id: int) -> dict:
     """Seat-private view: own hand, opponent hand count, legal actions."""
     view = copy.deepcopy(state)
+    view["events"] = _redact_events_for_viewer(view.get("events") or [], player_id)
     you = player_state(view, player_id)
     opponent_id = other_player_id(view, player_id)
     opponent = player_state(view, opponent_id)

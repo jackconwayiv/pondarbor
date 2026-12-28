@@ -8,6 +8,7 @@ export type PondhopPlayer = {
   seat_order: number;
   connected: boolean;
   is_host: boolean;
+  is_computer?: boolean;
 };
 
 export type PondhopCard = {
@@ -101,6 +102,8 @@ export type PondhopGameState = {
   host_player_id?: number | null;
 };
 
+export type PondhopComputerDifficulty = "easy" | "medium" | "hard";
+
 export type PondhopSessionState = {
   short_code: string;
   status: PondhopStatus;
@@ -112,6 +115,8 @@ export type PondhopSessionState = {
   state: PondhopGameState;
   created_at: string;
   updated_at: string;
+  is_solo?: boolean;
+  computer_difficulty?: PondhopComputerDifficulty | null;
 };
 
 export type PondhopCreateResponse = PondhopSessionState & {
@@ -143,6 +148,8 @@ export type PondhopMySessionRow = {
   player_names: string[];
   ended_reason: string;
   player_secret: string | null;
+  is_solo?: boolean;
+  computer_difficulty?: PondhopComputerDifficulty | null;
 };
 
 export type PondhopMySessionsResponse = {
@@ -173,4 +180,17 @@ export type PondhopLifetimeStats = {
   formations_1: number;
   formations_2: number;
   formations_3: number;
+  computer_games_completed: number;
+  computer_wins: number;
+  computer_losses: number;
+  computer_endurance_wins: number;
+  computer_victory_wins: number;
+  computer_exhaustion_losses: number;
+  computer_defeat_losses: number;
+  computer_flies_claimed: number;
+  computer_frogs_scored: number;
+  computer_formations_scored: number;
+  computer_formations_1: number;
+  computer_formations_2: number;
+  computer_formations_3: number;
 };

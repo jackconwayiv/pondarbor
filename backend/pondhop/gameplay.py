@@ -8,6 +8,7 @@ from django.db.models import F
 from django.utils import timezone
 
 from pondhop import constants
+from pondhop.computer import computer_player_id, computer_to_act, play_computer_burst
 from pondhop.engine import public_hand_view, start_game
 from pondhop.models import PondhopPlayer, PondhopSession
 
@@ -46,11 +47,30 @@ def start_session_game(session: PondhopSession, players: list[PondhopPlayer]) ->
     rows = [(p.id, p.display_name, int(p.seat_order)) for p in players]
     state = start_game(players=rows)
     state["host_player_id"] = (session.state or {}).get("host_player_id") or players[0].id
+    if session.is_solo:
+        state["human_table_loaded"] = False
     session.status = Status.PLAYING
     if state.get("ended"):
         session.status = Status.ENDED
         session.ended_reason = state.get("ended_reason") or ""
     return state
+
+
+def apply_computer_burst_if_needed(session: PondhopSession, state: dict, players: list[PondhopPlayer]) -> dict:
+    if not session.is_solo or session.status != Status.PLAYING:
+        return state
+    if not state.get("human_table_loaded"):
+        return state
+    computer_id = computer_player_id(state, players)
+    if computer_id is None or not computer_to_act(state, computer_id):
+        return state
+    difficulty = session.computer_difficulty or constants.DEFAULT_COMPUTER_DIFFICULTY
+    next_state = play_computer_burst(state, computer_id, difficulty)
+    next_state["human_table_loaded"] = True
+    if next_state.get("ended"):
+        session.status = Status.ENDED
+        session.ended_reason = next_state.get("ended_reason") or ""
+    return next_state
 
 
 def hand_view(session: PondhopSession, players: list[PondhopPlayer], player: PondhopPlayer) -> dict:

@@ -9,6 +9,7 @@ import { APP_TEXT_SIZES, PANEL_FIELD_PROPS } from "../theme/typography";
 import {
   PondhopRoomNotFoundError,
   createPondhopSession,
+  createPondhopSoloSession,
   fetchMyPondhopSessions,
   fetchPondhopSession,
   joinPondhopSession,
@@ -21,13 +22,38 @@ import {
 import { PondhopHowToPlay } from "./PondhopHowToPlay";
 import PondhopLifetimeStatsPanel from "./PondhopLifetimeStatsPanel";
 import { sanitizeDisplayNameInput, sanitizeRoomCodeInput, statusLabel } from "./pondhopUi";
-import type { PondhopMySessionsResponse, PondhopSessionState, PondhopStatus } from "./types";
+import type {
+  PondhopComputerDifficulty,
+  PondhopMySessionRow,
+  PondhopMySessionsResponse,
+  PondhopSessionState,
+  PondhopStatus,
+} from "./types";
 import "./pondhop.css";
 
 type EntryTab = "join" | "host" | "continue" | "lifetime" | "help";
 
 function roomPath(code: string, status: PondhopStatus): string {
   return status === "lobby" ? `/pondhop/lobby/${code}` : `/pondhop/play/${code}`;
+}
+
+const DIFFICULTY_OPTIONS: { value: PondhopComputerDifficulty; label: string }[] = [
+  { value: "easy", label: "Easy" },
+  { value: "medium", label: "Medium" },
+  { value: "hard", label: "Hard" },
+];
+
+function continueLabel(row: PondhopMySessionRow): string {
+  if (row.is_solo) {
+    const name =
+      row.computer_difficulty === "easy"
+        ? "Easy"
+        : row.computer_difficulty === "hard"
+          ? "Hard"
+          : "Medium";
+    return `${row.short_code} · vs ${name} · ${statusLabel(row.status)}`;
+  }
+  return `${row.short_code} · ${statusLabel(row.status)}`;
 }
 
 export default function PondhopEntryPage() {
@@ -44,6 +70,7 @@ export default function PondhopEntryPage() {
   const [joinNotFound, setJoinNotFound] = useState(false);
   const [mine, setMine] = useState<PondhopMySessionsResponse | null>(null);
   const [guestCodes, setGuestCodes] = useState<string[]>([]);
+  const [soloDifficulty, setSoloDifficulty] = useState<PondhopComputerDifficulty>("medium");
 
   useEffect(() => {
     const raw = sessionUser?.profile?.display_name ?? "";
@@ -120,6 +147,25 @@ export default function PondhopEntryPage() {
       navigate(`/pondhop/lobby/${res.session_code}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Unable to join.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleSolo() {
+    setBusy(true);
+    setError(null);
+    try {
+      const token = await getApiAccessToken();
+      const res = await createPondhopSoloSession(token, {
+        difficulty: soloDifficulty,
+        ...(trimmedName ? { display_name: trimmedName } : {}),
+      });
+      saveHostToken(res.short_code, res.host_secret);
+      savePlayerToken(res.short_code, res.player_secret);
+      navigate(`/pondhop/play/${res.short_code}`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to start a computer game.");
     } finally {
       setBusy(false);
     }
@@ -233,9 +279,42 @@ export default function PondhopEntryPage() {
                     {alreadySeated ? "Rejoin" : "Join room"}
                   </PondButton>
                 ) : (
-                  <PondButton disabled={busy || !canHost} loading={busy} onClick={() => void handleCreate()}>
-                    {canHost ? "Create room" : "Sign in to host"}
-                  </PondButton>
+                  <>
+                    <PondButton disabled={busy || !canHost} loading={busy} onClick={() => void handleCreate()}>
+                      {canHost ? "Create room" : "Sign in to host"}
+                    </PondButton>
+                    {canHost ? (
+                      <Stack gap="2">
+                        <Text fontSize={APP_TEXT_SIZES.helper}>Play vs Computer</Text>
+                        <Stack gap="1" role="radiogroup" aria-label="Computer difficulty">
+                          {DIFFICULTY_OPTIONS.map((opt) => (
+                            <label
+                              key={opt.value}
+                              style={{
+                                display: "flex",
+                                alignItems: "center",
+                                gap: "0.5rem",
+                                cursor: busy ? "not-allowed" : "pointer",
+                              }}
+                            >
+                              <input
+                                type="radio"
+                                name="pondhop-solo-difficulty"
+                                value={opt.value}
+                                checked={soloDifficulty === opt.value}
+                                disabled={busy}
+                                onChange={() => setSoloDifficulty(opt.value)}
+                              />
+                              <Text fontSize={APP_TEXT_SIZES.body}>{opt.label}</Text>
+                            </label>
+                          ))}
+                        </Stack>
+                        <PondButton disabled={busy} loading={busy} onClick={() => void handleSolo()}>
+                          Play vs Computer
+                        </PondButton>
+                      </Stack>
+                    ) : null}
+                  </>
                 )}
               </Stack>
             </div>
@@ -250,7 +329,7 @@ export default function PondhopEntryPage() {
                 {resumeRows.map((row) => (
                   <HStack key={row.short_code} justify="space-between">
                     <Text fontSize={APP_TEXT_SIZES.body}>
-                      {row.short_code} · {statusLabel(row.status)}
+                      {continueLabel(row)}
                     </Text>
                     <PondButton
                       size="sm"

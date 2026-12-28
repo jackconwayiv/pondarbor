@@ -1,5 +1,6 @@
 import type {
   PondhopAction,
+  PondhopComputerDifficulty,
   PondhopCreateResponse,
   PondhopJoinResponse,
   PondhopLifetimeStats,
@@ -104,6 +105,19 @@ export async function createPondhopSession(
     body: JSON.stringify(payload),
   });
   return expectJson(response, "Failed to create game");
+}
+
+export async function createPondhopSoloSession(
+  accessToken: string,
+  payload: { display_name?: string; difficulty?: PondhopComputerDifficulty } = {},
+): Promise<PondhopCreateResponse> {
+  const response = await fetch(`${apiBase()}/api/v1/pondhop/sessions/solo/`, {
+    method: "POST",
+    headers: jsonHeaders(accessToken),
+    credentials: "omit",
+    body: JSON.stringify(payload),
+  });
+  return expectJson(response, "Failed to start a computer game");
 }
 
 export async function fetchMyPondhopSessions(

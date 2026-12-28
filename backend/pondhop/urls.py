@@ -2,6 +2,7 @@ from django.urls import path
 
 from pondhop.views import (
     create_session,
+    create_solo_session,
     hand_state,
     health,
     join_session,
@@ -17,6 +18,7 @@ urlpatterns = [
     path("lifetime-stats/", my_lifetime_stats),
     path("sessions/", create_session),
     path("sessions/mine/", list_my_sessions),
+    path("sessions/solo/", create_solo_session),
     path("sessions/<str:code>/resume-host/", resume_host_session),
     path("sessions/<str:code>/", session_state),
     path("sessions/<str:code>/join/", join_session),

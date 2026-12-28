@@ -48,10 +48,25 @@ class JoinSessionSerializer(_DisplayNameMixin, serializers.Serializer):
     display_name = serializers.CharField(max_length=40)
 
 
+class SoloSessionSerializer(_DisplayNameMixin, serializers.Serializer):
+    display_name = serializers.CharField(max_length=40, required=False, allow_blank=True)
+    difficulty = serializers.ChoiceField(
+        choices=("easy", "medium", "hard"),
+        required=False,
+        default="medium",
+    )
+
+    def validate_display_name(self, value: str) -> str:
+        if not (value or "").strip():
+            return ""
+        return super().validate_display_name(value)
+
+
 ACTION_TYPES = [
     "start_game",
     "leave_game",
     "end_game",
+    "table_ready",
     "play_shore",
     "advance",
     "score_frog",
@@ -84,6 +99,7 @@ class PondhopPlayerSerializer(serializers.ModelSerializer):
             "seat_order",
             "connected",
             "is_host",
+            "is_computer",
         ]
 
     def get_avatar_url(self, obj: PondhopPlayer) -> str:
@@ -115,6 +131,8 @@ class PondhopSessionPublicSerializer(serializers.ModelSerializer):
             "players",
             "min_players",
             "max_players",
+            "is_solo",
+            "computer_difficulty",
         ]
 
     def get_players(self, obj: PondhopSession):

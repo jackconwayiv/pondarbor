@@ -1,3 +1,5 @@
+import { guestFetch } from "../guest/guestIdentity";
+import { clearSeatToken, listStoredSeatCodes, loadSeatToken, saveSeatToken } from "../guest/seatTokenStorage";
 import type {
   GetRankedAction,
   GetRankedCreateResponse,
@@ -78,38 +80,31 @@ async function expectJson<T>(response: Response, fallback: string): Promise<T> {
 }
 
 export function savePlayerToken(code: string, token: string): void {
-  sessionStorage.setItem(`${PLAYER_TOKEN_PREFIX}${code.toUpperCase()}`, token);
+  saveSeatToken(`${PLAYER_TOKEN_PREFIX}${code.toUpperCase()}`, token);
 }
 
 export function loadPlayerToken(code: string): string | null {
-  return sessionStorage.getItem(`${PLAYER_TOKEN_PREFIX}${code.toUpperCase()}`);
+  return loadSeatToken(`${PLAYER_TOKEN_PREFIX}${code.toUpperCase()}`);
 }
 
 export function clearPlayerToken(code: string): void {
-  sessionStorage.removeItem(`${PLAYER_TOKEN_PREFIX}${code.toUpperCase()}`);
+  clearSeatToken(`${PLAYER_TOKEN_PREFIX}${code.toUpperCase()}`);
 }
 
 export function saveHostToken(code: string, token: string): void {
-  sessionStorage.setItem(`${HOST_TOKEN_PREFIX}${code.toUpperCase()}`, token);
+  saveSeatToken(`${HOST_TOKEN_PREFIX}${code.toUpperCase()}`, token);
 }
 
 export function loadHostToken(code: string): string | null {
-  return sessionStorage.getItem(`${HOST_TOKEN_PREFIX}${code.toUpperCase()}`);
+  return loadSeatToken(`${HOST_TOKEN_PREFIX}${code.toUpperCase()}`);
 }
 
 export function clearHostToken(code: string): void {
-  sessionStorage.removeItem(`${HOST_TOKEN_PREFIX}${code.toUpperCase()}`);
+  clearSeatToken(`${HOST_TOKEN_PREFIX}${code.toUpperCase()}`);
 }
 
 export function listStoredGetRankedPlayerCodes(): string[] {
-  const codes: string[] = [];
-  for (let i = 0; i < sessionStorage.length; i++) {
-    const key = sessionStorage.key(i);
-    if (!key?.startsWith(PLAYER_TOKEN_PREFIX)) continue;
-    const code = key.slice(PLAYER_TOKEN_PREFIX.length).trim().toUpperCase();
-    if (code.length === 4) codes.push(code);
-  }
-  return codes;
+  return listStoredSeatCodes(PLAYER_TOKEN_PREFIX);
 }
 
 export async function createGetRankedSession(
@@ -121,7 +116,7 @@ export async function createGetRankedSession(
     tv_hosted?: boolean;
   } = {},
 ): Promise<GetRankedCreateResponse> {
-  const response = await fetch(`${apiBase()}/api/v1/getranked/sessions/`, {
+  const response = await guestFetch(`${apiBase()}/api/v1/getranked/sessions/`, {
     method: "POST",
     headers: jsonHeaders(accessToken),
     credentials: "omit",
@@ -131,9 +126,9 @@ export async function createGetRankedSession(
 }
 
 export async function fetchMyGetRankedSessions(
-  accessToken: string,
+  accessToken: string | null,
 ): Promise<GetRankedMySessionsResponse> {
-  const response = await fetch(`${apiBase()}/api/v1/getranked/sessions/mine/`, {
+  const response = await guestFetch(`${apiBase()}/api/v1/getranked/sessions/mine/`, {
     headers: jsonHeaders(accessToken),
     credentials: "omit",
   });
@@ -143,7 +138,7 @@ export async function fetchMyGetRankedSessions(
 export async function fetchGetRankedLifetimeStats(
   accessToken: string,
 ): Promise<GetRankedLifetimeCounters> {
-  const response = await fetch(`${apiBase()}/api/v1/getranked/lifetime-stats/`, {
+  const response = await guestFetch(`${apiBase()}/api/v1/getranked/lifetime-stats/`, {
     headers: jsonHeaders(accessToken),
     credentials: "omit",
   });
@@ -157,7 +152,7 @@ export async function resumeGetRankedHost(
   accessToken: string,
   code: string,
 ): Promise<GetRankedResumeHostResponse> {
-  const response = await fetch(sessionUrl(code, "resume-host/"), {
+  const response = await guestFetch(sessionUrl(code, "resume-host/"), {
     method: "POST",
     headers: jsonHeaders(accessToken),
     credentials: "omit",
@@ -167,9 +162,9 @@ export async function resumeGetRankedHost(
 
 export async function rejoinGetRankedSession(
   code: string,
-  accessToken: string,
+  accessToken: string | null,
 ): Promise<GetRankedJoinResponse | null> {
-  const response = await fetch(sessionUrl(code, "rejoin/"), {
+  const response = await guestFetch(sessionUrl(code, "rejoin/"), {
     method: "POST",
     headers: jsonHeaders(accessToken),
     credentials: "omit",
@@ -184,7 +179,7 @@ export async function joinGetRankedSession(
   displayName: string,
   accessToken: string | null,
 ): Promise<GetRankedJoinResponse> {
-  const response = await fetch(sessionUrl(code, "join/"), {
+  const response = await guestFetch(sessionUrl(code, "join/"), {
     method: "POST",
     headers: jsonHeaders(accessToken),
     credentials: "omit",
@@ -199,7 +194,7 @@ export async function fetchGetRankedSession(
   since?: number,
 ): Promise<GetRankedSessionState | null> {
   const query = typeof since === "number" ? `?since=${since}` : "";
-  const response = await fetch(`${sessionUrl(code)}${query}`, { cache: "no-store" });
+  const response = await guestFetch(`${sessionUrl(code)}${query}`, { cache: "no-store" });
   if (response.status === 304) return null;
   if (response.status === 404) throw new GetRankedRoomNotFoundError();
   return expectJson(response, "Failed to fetch session");
@@ -214,7 +209,7 @@ export async function fetchGetRankedHand(
   const query = typeof since === "number" ? `?since=${since}` : "";
   const headers: Record<string, string> = { [PLAYER_TOKEN_HEADER]: playerToken };
   if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
-  const response = await fetch(`${sessionUrl(code, "hand/")}${query}`, {
+  const response = await guestFetch(`${sessionUrl(code, "hand/")}${query}`, {
     cache: "no-store",
     headers,
   });
@@ -232,7 +227,7 @@ export async function postGetRankedAction(
   const headers = jsonHeaders(opts.accessToken);
   if (opts.playerToken) headers[PLAYER_TOKEN_HEADER] = opts.playerToken;
   if (opts.hostToken) headers[HOST_TOKEN_HEADER] = opts.hostToken;
-  const response = await fetch(sessionUrl(code, "action/"), {
+  const response = await guestFetch(sessionUrl(code, "action/"), {
     method: "POST",
     headers,
     body: JSON.stringify(action),
@@ -252,7 +247,7 @@ export async function listGetRankedTopics(
   const params = new URLSearchParams();
   if (opts.q?.trim()) params.set("q", opts.q.trim());
   if (opts.listFilter && opts.listFilter !== "all") params.set("list_filter", opts.listFilter);
-  const response = await fetch(adminUrl("topics/", params), {
+  const response = await guestFetch(adminUrl("topics/", params), {
     headers: jsonHeaders(accessToken),
   });
   return expectJson(response, "Failed to list topics");
@@ -268,7 +263,7 @@ export async function createGetRankedTopic(
   accessToken: string,
   payload: { text: string; is_active?: boolean },
 ): Promise<GetRankedTopicAdmin> {
-  const response = await fetch(adminUrl("topics/"), {
+  const response = await guestFetch(adminUrl("topics/"), {
     method: "POST",
     headers: jsonHeaders(accessToken),
     body: JSON.stringify(payload),
@@ -281,7 +276,7 @@ export async function patchGetRankedTopic(
   id: number,
   payload: GetRankedTopicPatch,
 ): Promise<GetRankedTopicAdmin> {
-  const response = await fetch(adminUrl(`topics/${id}/`), {
+  const response = await guestFetch(adminUrl(`topics/${id}/`), {
     method: "PATCH",
     headers: jsonHeaders(accessToken),
     body: JSON.stringify(payload),
@@ -290,7 +285,7 @@ export async function patchGetRankedTopic(
 }
 
 export async function deleteGetRankedTopic(accessToken: string, id: number): Promise<void> {
-  const response = await fetch(adminUrl(`topics/${id}/`), {
+  const response = await guestFetch(adminUrl(`topics/${id}/`), {
     method: "DELETE",
     headers: jsonHeaders(accessToken),
   });
@@ -306,7 +301,7 @@ export async function bulkImportGetRankedTopics(
   skipped: string[];
   topics: GetRankedTopicAdmin[];
 }> {
-  const response = await fetch(adminUrl("topics/bulk-import/"), {
+  const response = await guestFetch(adminUrl("topics/bulk-import/"), {
     method: "POST",
     headers: jsonHeaders(accessToken),
     body: JSON.stringify({ text }),
@@ -329,7 +324,7 @@ export function getRankedReviewPatch(approve: boolean): {
 export async function fetchGetRankedPendingCount(
   accessToken: string,
 ): Promise<GetRankedPendingCount> {
-  const response = await fetch(adminUrl("pending-count/"), {
+  const response = await guestFetch(adminUrl("pending-count/"), {
     headers: jsonHeaders(accessToken),
   });
   return expectJson(response, "Failed to load pending count");
@@ -339,7 +334,7 @@ export async function proposeGetRankedTopic(
   accessToken: string,
   payload: { text: string },
 ): Promise<GetRankedTopicAdmin> {
-  const response = await fetch(adminUrl("topics/propose/"), {
+  const response = await guestFetch(adminUrl("topics/propose/"), {
     method: "POST",
     headers: jsonHeaders(accessToken),
     body: JSON.stringify(payload),

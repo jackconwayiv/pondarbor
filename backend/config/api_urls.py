@@ -5,6 +5,7 @@ urlpatterns = [
     path("contact/", include("contact.urls")),
     path("meal/", include("meal.urls")),
     path("users/", include("users.urls")),
+    path("guests/", include("guests.urls")),
     path("quotes/", include("quotes.urls")),
     path("friends/", include("friends.urls")),
     path("whatif/", include("whatif.urls")),

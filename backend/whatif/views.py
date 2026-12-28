@@ -17,6 +17,20 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
+from guests.identity import (
+    attach_guest_secret,
+    bind_guest_to_seat,
+    ensure_guest,
+    find_reclaimable_seat,
+    join_seat_decision,
+    maybe_bind_request_guest,
+    mine_access,
+    my_seat_for_viewer,
+    remember_guest_display_name,
+    request_user,
+    resolve_guest,
+    sessions_mine_q,
+)
 from users.permissions import IsApprovedUser
 
 from whatif import constants
@@ -204,9 +218,11 @@ def _generate_short_code() -> str:
 
 
 def _find_player_for_request(session: WhatIfSession, request) -> WhatIfPlayer | None:
-    return _find_player_by_token(
+    player = _find_player_by_token(
         session, request.headers.get("X-Whatif-Player-Token", "")
     )
+    maybe_bind_request_guest(player, request)
+    return player
 
 
 def _question_for_round(state: dict) -> WhatIfQuestion | None:
@@ -584,27 +600,32 @@ _WHATIF_IN_PROGRESS_STATUSES = frozenset(
 )
 
 
-def _serialize_whatif_my_session_row(session: WhatIfSession, user_id: int) -> dict:
+def _serialize_whatif_my_session_row(session: WhatIfSession, user, guest) -> dict:
     players = list(session.players.all())
     winner_display_name: str | None = None
     you_won = False
+    uid = getattr(user, "id", None)
+    my_player = my_seat_for_viewer(players, user, guest)
     try:
         res = session.result
         if res is not None:
             w = (res.winner_display_name or "").strip()
             winner_display_name = w or None
-            if res.winner_player_id is not None and res.winner_player.user_id == user_id:
+            if (
+                res.winner_player_id is not None
+                and my_player is not None
+                and res.winner_player_id == my_player.id
+            ):
                 you_won = True
     except ObjectDoesNotExist:
         pass
-    my_player = next((p for p in players if p.user_id == user_id), None)
     player_secret = str(my_player.player_secret) if my_player is not None else None
     return {
         "short_code": session.short_code,
         "status": session.status,
         "created_at": session.created_at,
         "updated_at": session.updated_at,
-        "is_owner": session.owner_id == user_id,
+        "is_owner": uid is not None and session.owner_id == uid,
         "player_names": [p.display_name for p in players],
         "winner_display_name": winner_display_name,
         "you_won": you_won,
@@ -628,13 +649,18 @@ def close_stale_open_sessions(request):
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticated, IsApprovedUser])
+@permission_classes([AllowAny])
 def list_my_sessions(request):
     """Sessions the user hosts or joined while logged in; grouped for the Resume tab."""
+    user, guest, allowed = mine_access(request)
+    if not allowed:
+        return Response(
+            {"detail": "Sign in or continue as a guest to see your games."},
+            status=status.HTTP_403_FORBIDDEN,
+        )
     close_stale_open_lobby_sessions()
-    uid = int(request.user.id)
     qs = (
-        WhatIfSession.objects.filter(Q(owner_id=uid) | Q(players__user_id=uid))
+        WhatIfSession.objects.filter(sessions_mine_q(user, guest))
         .distinct()
         .select_related("result", "result__winner_player")
         .prefetch_related(
@@ -660,11 +686,44 @@ def list_my_sessions(request):
 
     return Response(
         {
-            "open_lobby": [_serialize_whatif_my_session_row(s, uid) for s in lobby],
-            "in_progress": [_serialize_whatif_my_session_row(s, uid) for s in in_progress],
-            "completed": [_serialize_whatif_my_session_row(s, uid) for s in completed],
+            "open_lobby": [_serialize_whatif_my_session_row(s, user, guest) for s in lobby],
+            "in_progress": [_serialize_whatif_my_session_row(s, user, guest) for s in in_progress],
+            "completed": [_serialize_whatif_my_session_row(s, user, guest) for s in completed],
         }
     )
+
+
+def _whatif_rejoin_body(session, player, new_secret=None):
+    return attach_guest_secret(
+        {
+            "player": WhatIfPlayerSerializer(
+                player,
+                context=whatif_players_serializer_context([player]),
+            ).data,
+            "player_secret": str(player.player_secret),
+            "session_code": session.short_code,
+            "status": session.status,
+            "state_version": session.state_version,
+        },
+        new_secret,
+    )
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def rejoin_session(request, code: str):
+    """Return an existing seat for the signed-in user or this browser's guest identity."""
+    user = request_user(request)
+    guest = resolve_guest(request)
+    session = _load_session(code)
+    seat = find_reclaimable_seat(WhatIfPlayer, session.id, user, guest)
+    if seat is None:
+        return Response(
+            {"detail": "You do not have a seat in this room."},
+            status=status.HTTP_404_NOT_FOUND,
+        )
+    bind_guest_to_seat(seat, guest)
+    return Response(_whatif_rejoin_body(session, seat))
 
 
 @api_view(["POST"])
@@ -674,10 +733,20 @@ def join_session(request, code: str):
     serializer.is_valid(raise_exception=True)
 
     display_name = serializer.validated_data["display_name"]
-    user = request.user if getattr(request.user, "is_authenticated", False) else None
+    user = request_user(request)
+    guest, new_secret = ensure_guest(request)
 
     with transaction.atomic():
         session = _load_session_locked(code)
+        existing, blocked = join_seat_decision(WhatIfPlayer, session.id, user, guest)
+        if blocked:
+            return Response(
+                {"detail": "This device already has a seat in this room."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if existing is not None:
+            bind_guest_to_seat(existing, guest)
+            return Response(_whatif_rejoin_body(session, existing, new_secret))
         if session.status not in _WHATIF_LOBBY_STATUSES:
             return Response(
                 {"detail": "This game has already started. New players cannot join."},
@@ -703,6 +772,7 @@ def join_session(request, code: str):
             player = WhatIfPlayer.objects.create(
                 session=session,
                 user=user,
+                guest=guest,
                 display_name=display_name,
                 avatar_emoji=avatar,
             )
@@ -711,21 +781,25 @@ def join_session(request, code: str):
                 {"detail": "You already have a seat in this room."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+        remember_guest_display_name(guest, display_name)
         session.state_version = F("state_version") + 1
         session.save(update_fields=["state_version", "updated_at"])
     session = _reload_session_with_prefetch(session.id)
     notify_whatif_session(session.short_code, state_version=session.state_version)
 
     return Response(
-        {
-            "player": WhatIfPlayerSerializer(
-                player,
-                context=whatif_players_serializer_context([player]),
-            ).data,
-            "player_secret": str(player.player_secret),
-            "session_code": session.short_code,
-            "state_version": session.state_version,
-        },
+        attach_guest_secret(
+            {
+                "player": WhatIfPlayerSerializer(
+                    player,
+                    context=whatif_players_serializer_context([player]),
+                ).data,
+                "player_secret": str(player.player_secret),
+                "session_code": session.short_code,
+                "state_version": session.state_version,
+            },
+            new_secret,
+        ),
         status=status.HTTP_201_CREATED,
     )
 

@@ -221,7 +221,7 @@ export default function GetRankedPlayPage() {
             <Heading size="md">Room {roomCode}</Heading>
             <Text fontSize={APP_TEXT_SIZES.body}>
               {fatal ??
-                "No seat on this device. If you were already playing, sign in with the same account, or go back to Get Ranked! and tap Resume."}
+                "No seat on this device. If you were already playing, go back to Get Ranked! and tap Resume."}
             </Text>
             <PondButton alignSelf="flex-start" onClick={() => navigate("/getranked")}>
               Back

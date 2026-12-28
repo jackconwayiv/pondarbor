@@ -18,6 +18,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 
 import { useAppSession } from "../auth/AppSessionContext";
+import { loadGuestDisplayName } from "../guest/guestIdentity";
 import {
   validateWhatIfBulkText,
   validateWhatIfQuestionDraft,
@@ -43,6 +44,7 @@ import {
   fetchWhatIfTvState,
   WhatIfRoomNotFoundError,
   joinWhatIfSession,
+  rejoinWhatIfSession,
   listWhatIfQuestions,
   patchWhatIfQuestion,
   proposeWhatIfQuestion,
@@ -267,7 +269,7 @@ export default function WhatIfEntryPage() {
 
   useEffect(() => {
     if (!isAuthenticated) {
-      setName("");
+      setName(sanitizeDisplayNameInput(loadGuestDisplayName()));
       return;
     }
     const raw = sessionUser?.profile?.display_name ?? "";
@@ -330,10 +332,9 @@ export default function WhatIfEntryPage() {
   const joinFormDisabled =
     busy ||
     joinCode.trim().length !== 4 ||
-    !sanitizeDisplayNameInput(name.trim()) ||
-    nameTakenInRoom ||
-    joinBlockedBecauseStarted ||
-    joinRoomNotFound;
+    joinRoomNotFound ||
+    (!joinBlockedBecauseStarted &&
+      (!sanitizeDisplayNameInput(name.trim()) || nameTakenInRoom));
 
   useEffect(() => {
     if (
@@ -623,18 +624,30 @@ export default function WhatIfEntryPage() {
     }
     const code = joinCode.trim().toUpperCase();
     const displayName = sanitizeDisplayNameInput(name.trim());
-    if (!displayName) {
-      setError("Enter a player name.");
-      return;
-    }
-    if (nameTakenInRoom) {
-      setError("That name is already taken in this room.");
-      return;
-    }
     setBusy(true);
     setError(null);
     try {
       const token = isAuthenticated ? await getApiAccessToken() : null;
+      const rejoined = await rejoinWhatIfSession(code, token);
+      if (rejoined) {
+        savePlayerToken(code, rejoined.player_secret);
+        navigate(`/whatif/hand/${code}`);
+        return;
+      }
+      if (joinBlockedBecauseStarted) {
+        setError(
+          "This game has already started. New players cannot join. If you were already playing, use a Resume game banner above.",
+        );
+        return;
+      }
+      if (!displayName) {
+        setError("Enter a player name.");
+        return;
+      }
+      if (nameTakenInRoom) {
+        setError("That name is already taken in this room.");
+        return;
+      }
       const join = await joinWhatIfSession(code, displayName, token);
       savePlayerToken(code, join.player_secret);
       navigate(`/whatif/hand/${code}`);
@@ -743,8 +756,8 @@ export default function WhatIfEntryPage() {
       {joinBlockedBecauseStarted ? (
         <Text fontSize={APP_TEXT_SIZES.body} color="fg" role="status">
           This game has already started. New players cannot join. If you were already
-          playing, use a Resume game banner above or open your hand from
-          My games.
+          playing on this device, tap Join to return to your seat, or use a
+          Resume game banner above.
         </Text>
       ) : null}
       <PondButton
@@ -755,7 +768,7 @@ export default function WhatIfEntryPage() {
         loading={busy}
         disabled={joinFormDisabled}
       >
-        Join on this phone
+        {joinBlockedBecauseStarted ? "Back to my seat" : "Join on this phone"}
       </PondButton>
     </Stack>
   );

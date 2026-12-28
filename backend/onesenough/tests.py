@@ -1435,4 +1435,4 @@ class TvHostAndRejoinTests(OnesEnoughGameTestBase):
         denied = stranger.post(f"/api/v1/onesenough/sessions/{self.code}/rejoin/", format="json")
         self.assertEqual(denied.status_code, 404, denied.content)
         anonymous = APIClient().post(f"/api/v1/onesenough/sessions/{self.code}/rejoin/", format="json")
-        self.assertIn(anonymous.status_code, (401, 403), anonymous.content)
+        self.assertEqual(anonymous.status_code, 404, anonymous.content)

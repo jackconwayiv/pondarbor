@@ -60,7 +60,10 @@ export default function AboutPrivacyPage() {
                   We may collect account profile information (such as email,
                   display name, and avatar), app usage data, and content you
                   submit in features like quotes, community closet, and contact
-                  messages.
+                  messages. If you join a guest-capable game without signing in,
+                  we store a browser guest identifier so you can reconnect to
+                  that seat. This identifier does not sign you in or unlock
+                  account-only apps.
                 </Text>
 
                 <Heading as="h2" size="md">

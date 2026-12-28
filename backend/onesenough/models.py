@@ -81,6 +81,13 @@ class OnesEnoughPlayer(models.Model):
         on_delete=models.SET_NULL,
         related_name="onesenough_players",
     )
+    guest = models.ForeignKey(
+        "guests.GuestIdentity",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="onesenough_players",
+    )
     display_name = models.CharField(max_length=80)
     avatar_emoji = models.CharField(max_length=10)
     # Creator-set AFK pause; independent of WebSocket presence.
@@ -99,6 +106,11 @@ class OnesEnoughPlayer(models.Model):
                 fields=["session", "user"],
                 condition=Q(user__isnull=False),
                 name="uniq_onesenough_session_user_seat",
+            ),
+            models.UniqueConstraint(
+                fields=["session", "guest"],
+                condition=Q(guest__isnull=False),
+                name="uniq_onesenough_session_guest_seat",
             ),
         ]
 

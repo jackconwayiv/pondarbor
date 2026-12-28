@@ -1,3 +1,5 @@
+import { guestFetch } from "../guest/guestIdentity";
+import { clearSeatToken, listStoredSeatCodes, loadSeatToken, saveSeatToken } from "../guest/seatTokenStorage";
 import type {
   BlinkTwiceAction,
   BlinkTwiceCategory,
@@ -79,42 +81,35 @@ async function expectJson<T>(response: Response, fallback: string): Promise<T> {
   return (await response.json()) as T;
 }
 
-// --- Tokens (sessionStorage, per tab) ---
+// --- Tokens (localStorage, this browser) ---
 
 export function savePlayerToken(code: string, token: string): void {
-  sessionStorage.setItem(`${PLAYER_TOKEN_PREFIX}${code.toUpperCase()}`, token);
+  saveSeatToken(`${PLAYER_TOKEN_PREFIX}${code.toUpperCase()}`, token);
 }
 
 export function loadPlayerToken(code: string): string | null {
-  return sessionStorage.getItem(`${PLAYER_TOKEN_PREFIX}${code.toUpperCase()}`);
+  return loadSeatToken(`${PLAYER_TOKEN_PREFIX}${code.toUpperCase()}`);
 }
 
 export function clearPlayerToken(code: string): void {
-  sessionStorage.removeItem(`${PLAYER_TOKEN_PREFIX}${code.toUpperCase()}`);
+  clearSeatToken(`${PLAYER_TOKEN_PREFIX}${code.toUpperCase()}`);
 }
 
 export function saveHostToken(code: string, token: string): void {
-  sessionStorage.setItem(`${HOST_TOKEN_PREFIX}${code.toUpperCase()}`, token);
+  saveSeatToken(`${HOST_TOKEN_PREFIX}${code.toUpperCase()}`, token);
 }
 
 export function loadHostToken(code: string): string | null {
-  return sessionStorage.getItem(`${HOST_TOKEN_PREFIX}${code.toUpperCase()}`);
+  return loadSeatToken(`${HOST_TOKEN_PREFIX}${code.toUpperCase()}`);
 }
 
 export function clearHostToken(code: string): void {
-  sessionStorage.removeItem(`${HOST_TOKEN_PREFIX}${code.toUpperCase()}`);
+  clearSeatToken(`${HOST_TOKEN_PREFIX}${code.toUpperCase()}`);
 }
 
-/** Room codes with a player token saved in this tab. */
+/** Room codes with a player token saved in this browser. */
 export function listStoredBlinkTwicePlayerCodes(): string[] {
-  const codes: string[] = [];
-  for (let i = 0; i < sessionStorage.length; i++) {
-    const key = sessionStorage.key(i);
-    if (!key?.startsWith(PLAYER_TOKEN_PREFIX)) continue;
-    const code = key.slice(PLAYER_TOKEN_PREFIX.length).trim().toUpperCase();
-    if (code.length === 4) codes.push(code);
-  }
-  return codes;
+  return listStoredSeatCodes(PLAYER_TOKEN_PREFIX);
 }
 
 // --- Sessions ---
@@ -129,7 +124,7 @@ export async function createBlinkTwiceSession(
     tv_hosted?: boolean;
   } = {},
 ): Promise<BlinkTwiceCreateResponse> {
-  const response = await fetch(`${apiBase()}/api/v1/blinktwice/sessions/`, {
+  const response = await guestFetch(`${apiBase()}/api/v1/blinktwice/sessions/`, {
     method: "POST",
     headers: jsonHeaders(accessToken),
     credentials: "omit",
@@ -139,9 +134,9 @@ export async function createBlinkTwiceSession(
 }
 
 export async function fetchMyBlinkTwiceSessions(
-  accessToken: string,
+  accessToken: string | null,
 ): Promise<BlinkTwiceMySessionsResponse> {
-  const response = await fetch(`${apiBase()}/api/v1/blinktwice/sessions/mine/`, {
+  const response = await guestFetch(`${apiBase()}/api/v1/blinktwice/sessions/mine/`, {
     headers: jsonHeaders(accessToken),
     credentials: "omit",
   });
@@ -151,7 +146,7 @@ export async function fetchMyBlinkTwiceSessions(
 export async function fetchBlinkTwiceLifetimeStats(
   accessToken: string,
 ): Promise<BlinkTwiceFullLifetimeStats> {
-  const response = await fetch(`${apiBase()}/api/v1/blinktwice/lifetime-stats/`, {
+  const response = await guestFetch(`${apiBase()}/api/v1/blinktwice/lifetime-stats/`, {
     headers: jsonHeaders(accessToken),
     credentials: "omit",
   });
@@ -161,12 +156,12 @@ export async function fetchBlinkTwiceLifetimeStats(
   return expectJson(response, "Failed to load lifetime stats");
 }
 
-/** Room owner only: re-issues host + seat secrets (e.g. after sessionStorage was cleared). */
+/** Room owner only: re-issues host + seat secrets (e.g. after local tokens were cleared). */
 export async function resumeBlinkTwiceHost(
   accessToken: string,
   code: string,
 ): Promise<BlinkTwiceResumeHostResponse> {
-  const response = await fetch(sessionUrl(code, "resume-host/"), {
+  const response = await guestFetch(sessionUrl(code, "resume-host/"), {
     method: "POST",
     headers: jsonHeaders(accessToken),
     credentials: "omit",
@@ -176,9 +171,9 @@ export async function resumeBlinkTwiceHost(
 
 export async function rejoinBlinkTwiceSession(
   code: string,
-  accessToken: string,
+  accessToken: string | null,
 ): Promise<BlinkTwiceJoinResponse | null> {
-  const response = await fetch(sessionUrl(code, "rejoin/"), {
+  const response = await guestFetch(sessionUrl(code, "rejoin/"), {
     method: "POST",
     headers: jsonHeaders(accessToken),
     credentials: "omit",
@@ -193,7 +188,7 @@ export async function joinBlinkTwiceSession(
   displayName: string,
   accessToken: string | null,
 ): Promise<BlinkTwiceJoinResponse> {
-  const response = await fetch(sessionUrl(code, "join/"), {
+  const response = await guestFetch(sessionUrl(code, "join/"), {
     method: "POST",
     headers: jsonHeaders(accessToken),
     credentials: "omit",
@@ -213,7 +208,7 @@ export async function fetchBlinkTwiceSession(
   if (typeof since === "number") params.set("since", String(since));
   if (opts?.view === "tv") params.set("view", "tv");
   const query = params.toString() ? `?${params}` : "";
-  const response = await fetch(`${sessionUrl(code)}${query}`, { cache: "no-store" });
+  const response = await guestFetch(`${sessionUrl(code)}${query}`, { cache: "no-store" });
   if (response.status === 304) return null;
   if (response.status === 404) throw new BlinkTwiceRoomNotFoundError();
   return expectJson(response, "Failed to fetch session");
@@ -226,7 +221,7 @@ export async function fetchBlinkTwiceHand(
   since?: number,
 ): Promise<BlinkTwiceSessionState | null> {
   const query = typeof since === "number" ? `?since=${since}` : "";
-  const response = await fetch(`${sessionUrl(code, "hand/")}${query}`, {
+  const response = await guestFetch(`${sessionUrl(code, "hand/")}${query}`, {
     cache: "no-store",
     headers: { [PLAYER_TOKEN_HEADER]: playerToken },
   });
@@ -244,7 +239,7 @@ export async function postBlinkTwiceAction(
   const headers = jsonHeaders();
   if (opts.playerToken) headers[PLAYER_TOKEN_HEADER] = opts.playerToken;
   if (opts.hostToken) headers[HOST_TOKEN_HEADER] = opts.hostToken;
-  const response = await fetch(sessionUrl(code, "action/"), {
+  const response = await guestFetch(sessionUrl(code, "action/"), {
     method: "POST",
     headers,
     body: JSON.stringify(action),
@@ -267,7 +262,7 @@ export async function listBlinkTwiceWords(
   if (opts.q?.trim()) params.set("q", opts.q.trim());
   if (opts.category) params.set("category", opts.category);
   if (opts.listFilter && opts.listFilter !== "all") params.set("list_filter", opts.listFilter);
-  const response = await fetch(adminUrl("words/", params), { headers: jsonHeaders(accessToken) });
+  const response = await guestFetch(adminUrl("words/", params), { headers: jsonHeaders(accessToken) });
   return expectJson(response, "Failed to list words");
 }
 
@@ -282,7 +277,7 @@ export async function createBlinkTwiceWord(
   accessToken: string,
   payload: { text: string; category: BlinkTwiceCategory; is_active?: boolean },
 ): Promise<BlinkTwiceWordAdmin> {
-  const response = await fetch(adminUrl("words/"), {
+  const response = await guestFetch(adminUrl("words/"), {
     method: "POST",
     headers: jsonHeaders(accessToken),
     body: JSON.stringify(payload),
@@ -295,7 +290,7 @@ export async function patchBlinkTwiceWord(
   id: number,
   payload: BlinkTwiceWordPatch,
 ): Promise<BlinkTwiceWordAdmin> {
-  const response = await fetch(adminUrl(`words/${id}/`), {
+  const response = await guestFetch(adminUrl(`words/${id}/`), {
     method: "PATCH",
     headers: jsonHeaders(accessToken),
     body: JSON.stringify(payload),
@@ -304,7 +299,7 @@ export async function patchBlinkTwiceWord(
 }
 
 export async function deleteBlinkTwiceWord(accessToken: string, id: number): Promise<void> {
-  const response = await fetch(adminUrl(`words/${id}/`), {
+  const response = await guestFetch(adminUrl(`words/${id}/`), {
     method: "DELETE",
     headers: jsonHeaders(accessToken),
   });
@@ -318,7 +313,7 @@ async function bulkImport<T>(
   accessToken: string,
   body: Record<string, string>,
 ): Promise<T> {
-  const response = await fetch(adminUrl(path), {
+  const response = await guestFetch(adminUrl(path), {
     method: "POST",
     headers: jsonHeaders(accessToken),
     body: JSON.stringify(body),
@@ -356,7 +351,7 @@ export async function listBlinkTwicePrompts(
   const params = new URLSearchParams();
   if (opts.q?.trim()) params.set("q", opts.q.trim());
   if (opts.listFilter && opts.listFilter !== "all") params.set("list_filter", opts.listFilter);
-  const response = await fetch(adminUrl("prompts/", params), { headers: jsonHeaders(accessToken) });
+  const response = await guestFetch(adminUrl("prompts/", params), { headers: jsonHeaders(accessToken) });
   return expectJson(response, "Failed to list prompts");
 }
 
@@ -370,7 +365,7 @@ export async function createBlinkTwicePrompt(
   accessToken: string,
   payload: { text: string; is_active?: boolean },
 ): Promise<BlinkTwicePromptAdmin> {
-  const response = await fetch(adminUrl("prompts/"), {
+  const response = await guestFetch(adminUrl("prompts/"), {
     method: "POST",
     headers: jsonHeaders(accessToken),
     body: JSON.stringify(payload),
@@ -383,7 +378,7 @@ export async function patchBlinkTwicePrompt(
   id: number,
   payload: BlinkTwicePromptPatch,
 ): Promise<BlinkTwicePromptAdmin> {
-  const response = await fetch(adminUrl(`prompts/${id}/`), {
+  const response = await guestFetch(adminUrl(`prompts/${id}/`), {
     method: "PATCH",
     headers: jsonHeaders(accessToken),
     body: JSON.stringify(payload),
@@ -392,7 +387,7 @@ export async function patchBlinkTwicePrompt(
 }
 
 export async function deleteBlinkTwicePrompt(accessToken: string, id: number): Promise<void> {
-  const response = await fetch(adminUrl(`prompts/${id}/`), {
+  const response = await guestFetch(adminUrl(`prompts/${id}/`), {
     method: "DELETE",
     headers: jsonHeaders(accessToken),
   });
@@ -414,7 +409,7 @@ export function blinkTwiceReviewPatch(approve: boolean): { review_status: BlinkT
 }
 
 export async function fetchBlinkTwicePendingCount(accessToken: string): Promise<BlinkTwicePendingCount> {
-  const response = await fetch(adminUrl("pending-count/"), { headers: jsonHeaders(accessToken) });
+  const response = await guestFetch(adminUrl("pending-count/"), { headers: jsonHeaders(accessToken) });
   return expectJson(response, "Failed to load pending count");
 }
 
@@ -424,7 +419,7 @@ export async function proposeBlinkTwiceWord(
   accessToken: string,
   payload: { text: string; category: BlinkTwiceCategory },
 ): Promise<BlinkTwiceWordAdmin> {
-  const response = await fetch(adminUrl("words/propose/"), {
+  const response = await guestFetch(adminUrl("words/propose/"), {
     method: "POST",
     headers: jsonHeaders(accessToken),
     body: JSON.stringify(payload),
@@ -436,7 +431,7 @@ export async function proposeBlinkTwicePrompt(
   accessToken: string,
   payload: { text: string },
 ): Promise<BlinkTwicePromptAdmin> {
-  const response = await fetch(adminUrl("prompts/propose/"), {
+  const response = await guestFetch(adminUrl("prompts/propose/"), {
     method: "POST",
     headers: jsonHeaders(accessToken),
     body: JSON.stringify(payload),

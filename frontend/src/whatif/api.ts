@@ -1,3 +1,5 @@
+import { guestFetch } from "../guest/guestIdentity";
+import { clearSeatToken, listStoredSeatCodes, loadSeatToken, saveSeatToken } from "../guest/seatTokenStorage";
 import type { WhatIfFullLifetimeStats, WhatIfMySessionsResponse, WhatIfSessionState } from "./types";
 
 /** Thrown when GET session returns 404 (room code not in this environment's database). */
@@ -60,27 +62,20 @@ export function playerTokenStorageKey(code: string): string {
 }
 
 export function savePlayerToken(code: string, token: string): void {
-  sessionStorage.setItem(playerTokenStorageKey(code), token);
+  saveSeatToken(playerTokenStorageKey(code), token);
 }
 
 export function loadPlayerToken(code: string): string | null {
-  return sessionStorage.getItem(playerTokenStorageKey(code));
+  return loadSeatToken(playerTokenStorageKey(code));
 }
 
 export function clearPlayerToken(code: string): void {
-  sessionStorage.removeItem(playerTokenStorageKey(code));
+  clearSeatToken(playerTokenStorageKey(code));
 }
 
-/** All room codes with a player token saved in this tab's sessionStorage. */
+/** All room codes with a player token saved in this browser. */
 export function listStoredWhatIfPlayerCodes(): string[] {
-  const codes: string[] = [];
-  for (let i = 0; i < sessionStorage.length; i++) {
-    const key = sessionStorage.key(i);
-    if (!key?.startsWith(PLAYER_TOKEN_PREFIX)) continue;
-    const code = key.slice(PLAYER_TOKEN_PREFIX.length).trim().toUpperCase();
-    if (code.length === 4) codes.push(code);
-  }
-  return codes;
+  return listStoredSeatCodes(PLAYER_TOKEN_PREFIX);
 }
 
 export function hostTokenStorageKey(code: string): string {
@@ -88,18 +83,18 @@ export function hostTokenStorageKey(code: string): string {
 }
 
 export function saveHostToken(code: string, token: string): void {
-  sessionStorage.setItem(hostTokenStorageKey(code), token);
+  saveSeatToken(hostTokenStorageKey(code), token);
 }
 
 export function loadHostToken(code: string): string | null {
-  return sessionStorage.getItem(hostTokenStorageKey(code));
+  return loadSeatToken(hostTokenStorageKey(code));
 }
 
 /** Requires a logged-in user (Bearer); does not create a player row. */
 export async function fetchMyWhatIfSessions(
-  accessToken: string,
+  accessToken: string | null,
 ): Promise<WhatIfMySessionsResponse> {
-  const response = await fetch(`${apiBase()}/api/v1/whatif/sessions/mine/`, {
+  const response = await guestFetch(`${apiBase()}/api/v1/whatif/sessions/mine/`, {
     method: "GET",
     headers: authHeaders(accessToken),
     credentials: "omit",
@@ -123,7 +118,7 @@ export async function fetchMyWhatIfSessions(
 
 /** Best-effort: close open lobbies older than 24 hours. Requires sign-in. */
 export async function closeStaleWhatIfOpenSessions(accessToken: string): Promise<number> {
-  const response = await fetch(`${apiBase()}/api/v1/whatif/sessions/close-stale-open/`, {
+  const response = await guestFetch(`${apiBase()}/api/v1/whatif/sessions/close-stale-open/`, {
     method: "POST",
     headers: authHeaders(accessToken),
     credentials: "omit",
@@ -141,7 +136,7 @@ export async function closeStaleWhatIfOpenSessions(accessToken: string): Promise
 export async function fetchWhatIfLifetimeStats(
   accessToken: string,
 ): Promise<WhatIfFullLifetimeStats> {
-  const response = await fetch(`${apiBase()}/api/v1/whatif/lifetime-stats/`, {
+  const response = await guestFetch(`${apiBase()}/api/v1/whatif/lifetime-stats/`, {
     method: "GET",
     headers: authHeaders(accessToken),
     credentials: "omit",
@@ -159,7 +154,7 @@ export async function createWhatIfSession(accessToken: string): Promise<{
   short_code: string;
   host_secret: string;
 }> {
-  const response = await fetch(`${apiBase()}/api/v1/whatif/sessions/`, {
+  const response = await guestFetch(`${apiBase()}/api/v1/whatif/sessions/`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${accessToken}`,
@@ -187,7 +182,7 @@ export async function resumeHostingSession(
   accessToken: string,
   code: string,
 ): Promise<{ short_code: string; host_secret: string; status: string }> {
-  const response = await fetch(
+  const response = await guestFetch(
     `${apiBase()}/api/v1/whatif/sessions/${code.toUpperCase()}/resume-host/`,
     {
       method: "POST",
@@ -213,12 +208,30 @@ export async function resumeHostingSession(
   return (await response.json()) as { short_code: string; host_secret: string; status: string };
 }
 
+export async function rejoinWhatIfSession(
+  code: string,
+  accessToken: string | null,
+): Promise<{ session_code: string; player_secret: string; host_secret?: string | null } | null> {
+  const response = await guestFetch(`${apiBase()}/api/v1/whatif/sessions/${code.toUpperCase()}/rejoin/`, {
+    method: "POST",
+    headers: authHeaders(accessToken),
+    credentials: "omit",
+  });
+  if (response.status === 404 || response.status === 401 || response.status === 403) return null;
+  if (!response.ok) throw new Error(`Failed to rejoin this game (${response.status})`);
+  const body = (await response.json()) as { session_code?: string; player_secret: string };
+  return {
+    session_code: body.session_code || code.toUpperCase(),
+    player_secret: body.player_secret,
+  };
+}
+
 export async function joinWhatIfSession(
   code: string,
   displayName: string,
   accessToken: string | null,
 ): Promise<{ player_secret: string }> {
-  const response = await fetch(`${apiBase()}/api/v1/whatif/sessions/${code.toUpperCase()}/join/`, {
+  const response = await guestFetch(`${apiBase()}/api/v1/whatif/sessions/${code.toUpperCase()}/join/`, {
     method: "POST",
     headers: authHeaders(accessToken),
     credentials: "omit",
@@ -248,7 +261,7 @@ export async function fetchWhatIfTvState(
 ): Promise<WhatIfSessionState | null> {
   const query = new URLSearchParams();
   if (typeof since === "number") query.set("since", String(since));
-  const response = await fetch(
+  const response = await guestFetch(
     `${apiBase()}/api/v1/whatif/sessions/${code.toUpperCase()}/${query.toString() ? `?${query}` : ""}`,
     { method: "GET", cache: "no-store" },
   );
@@ -309,7 +322,7 @@ export async function fetchWhatIfHandState(
 ): Promise<WhatIfSessionState | null> {
   const query = new URLSearchParams();
   if (typeof since === "number") query.set("since", String(since));
-  const response = await fetch(
+  const response = await guestFetch(
     `${apiBase()}/api/v1/whatif/sessions/${code.toUpperCase()}/hand/${query.toString() ? `?${query}` : ""}`,
     {
       method: "GET",
@@ -362,7 +375,7 @@ export async function postWhatIfAction(
   };
   if (opts.playerToken) headers["X-Whatif-Player-Token"] = opts.playerToken;
   if (opts.hostToken) headers["X-Whatif-Host-Token"] = opts.hostToken;
-  const response = await fetch(`${apiBase()}/api/v1/whatif/sessions/${code.toUpperCase()}/action/`, {
+  const response = await guestFetch(`${apiBase()}/api/v1/whatif/sessions/${code.toUpperCase()}/action/`, {
     method: "POST",
     headers,
     body: JSON.stringify(payload),
@@ -375,7 +388,7 @@ export async function postWhatIfAction(
 }
 
 export async function fetchWhatIfPendingCount(accessToken: string): Promise<number> {
-  const response = await fetch(`${apiBase()}/api/v1/whatif/questions/pending-count/`, {
+  const response = await guestFetch(`${apiBase()}/api/v1/whatif/questions/pending-count/`, {
     method: "GET",
     headers: { Authorization: `Bearer ${accessToken}` },
   });
@@ -393,7 +406,7 @@ export async function listWhatIfQuestions(
   if (q?.trim()) params.set("q", q.trim());
   const listFilter = options?.listFilter ?? "all";
   if (listFilter !== "all") params.set("list_filter", listFilter);
-  const response = await fetch(
+  const response = await guestFetch(
     `${apiBase()}/api/v1/whatif/questions/${params.toString() ? `?${params}` : ""}`,
     {
       method: "GET",
@@ -413,7 +426,7 @@ export async function proposeWhatIfQuestion(
     "prompt" | "answer_1" | "answer_2" | "answer_3" | "answer_4" | "answer_5" | "answer_6"
   >,
 ): Promise<WhatIfQuestionAdmin> {
-  const response = await fetch(`${apiBase()}/api/v1/whatif/questions/propose/`, {
+  const response = await guestFetch(`${apiBase()}/api/v1/whatif/questions/propose/`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${accessToken}`,
@@ -435,7 +448,7 @@ export async function createWhatIfQuestion(
     "prompt" | "answer_1" | "answer_2" | "answer_3" | "answer_4" | "answer_5" | "answer_6" | "is_active"
   >,
 ): Promise<WhatIfQuestionAdmin> {
-  const response = await fetch(`${apiBase()}/api/v1/whatif/questions/`, {
+  const response = await guestFetch(`${apiBase()}/api/v1/whatif/questions/`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${accessToken}`,
@@ -465,7 +478,7 @@ export async function patchWhatIfQuestion(
     >
   >,
 ): Promise<WhatIfQuestionAdmin> {
-  const response = await fetch(`${apiBase()}/api/v1/whatif/questions/${id}/`, {
+  const response = await guestFetch(`${apiBase()}/api/v1/whatif/questions/${id}/`, {
     method: "PATCH",
     headers: {
       Authorization: `Bearer ${accessToken}`,
@@ -478,7 +491,7 @@ export async function patchWhatIfQuestion(
 }
 
 export async function deleteWhatIfQuestion(accessToken: string, id: number): Promise<void> {
-  const response = await fetch(`${apiBase()}/api/v1/whatif/questions/${id}/`, {
+  const response = await guestFetch(`${apiBase()}/api/v1/whatif/questions/${id}/`, {
     method: "DELETE",
     headers: {
       Authorization: `Bearer ${accessToken}`,
@@ -491,7 +504,7 @@ export async function bulkImportWhatIfQuestions(
   accessToken: string,
   text: string,
 ): Promise<{ created_count: number; questions: WhatIfQuestionAdmin[] }> {
-  const response = await fetch(`${apiBase()}/api/v1/whatif/questions/bulk-import/`, {
+  const response = await guestFetch(`${apiBase()}/api/v1/whatif/questions/bulk-import/`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${accessToken}`,

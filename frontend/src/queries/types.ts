@@ -60,6 +60,8 @@ export type QueriesJoinResponse = {
   player_secret: string;
   session_code: string;
   state_version: number;
+  status?: QueriesStatus;
+  host_secret?: string;
 };
 
 export type QueriesResumeHostResponse = {

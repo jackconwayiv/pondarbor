@@ -1,3 +1,5 @@
+import { guestFetch } from "../guest/guestIdentity";
+import { clearSeatToken, listStoredSeatCodes, loadSeatToken, saveSeatToken } from "../guest/seatTokenStorage";
 import type {
   PondhopAction,
   PondhopComputerDifficulty,
@@ -64,41 +66,34 @@ async function expectJson<T>(response: Response, fallback: string): Promise<T> {
 }
 
 export function savePlayerToken(code: string, token: string): void {
-  sessionStorage.setItem(`${PLAYER_TOKEN_PREFIX}${code.toUpperCase()}`, token);
+  saveSeatToken(`${PLAYER_TOKEN_PREFIX}${code.toUpperCase()}`, token);
 }
 
 export function loadPlayerToken(code: string): string | null {
-  return sessionStorage.getItem(`${PLAYER_TOKEN_PREFIX}${code.toUpperCase()}`);
+  return loadSeatToken(`${PLAYER_TOKEN_PREFIX}${code.toUpperCase()}`);
 }
 
 export function clearPlayerToken(code: string): void {
-  sessionStorage.removeItem(`${PLAYER_TOKEN_PREFIX}${code.toUpperCase()}`);
+  clearSeatToken(`${PLAYER_TOKEN_PREFIX}${code.toUpperCase()}`);
 }
 
 export function saveHostToken(code: string, token: string): void {
-  sessionStorage.setItem(`${HOST_TOKEN_PREFIX}${code.toUpperCase()}`, token);
+  saveSeatToken(`${HOST_TOKEN_PREFIX}${code.toUpperCase()}`, token);
 }
 
 export function loadHostToken(code: string): string | null {
-  return sessionStorage.getItem(`${HOST_TOKEN_PREFIX}${code.toUpperCase()}`);
+  return loadSeatToken(`${HOST_TOKEN_PREFIX}${code.toUpperCase()}`);
 }
 
 export function listStoredPondhopPlayerCodes(): string[] {
-  const codes: string[] = [];
-  for (let i = 0; i < sessionStorage.length; i++) {
-    const key = sessionStorage.key(i);
-    if (!key?.startsWith(PLAYER_TOKEN_PREFIX)) continue;
-    const code = key.slice(PLAYER_TOKEN_PREFIX.length).trim().toUpperCase();
-    if (code.length === 4) codes.push(code);
-  }
-  return codes;
+  return listStoredSeatCodes(PLAYER_TOKEN_PREFIX);
 }
 
 export async function createPondhopSession(
   accessToken: string,
   payload: { display_name?: string } = {},
 ): Promise<PondhopCreateResponse> {
-  const response = await fetch(`${apiBase()}/api/v1/pondhop/sessions/`, {
+  const response = await guestFetch(`${apiBase()}/api/v1/pondhop/sessions/`, {
     method: "POST",
     headers: jsonHeaders(accessToken),
     credentials: "omit",
@@ -111,7 +106,7 @@ export async function createPondhopSoloSession(
   accessToken: string,
   payload: { display_name?: string; difficulty?: PondhopComputerDifficulty } = {},
 ): Promise<PondhopCreateResponse> {
-  const response = await fetch(`${apiBase()}/api/v1/pondhop/sessions/solo/`, {
+  const response = await guestFetch(`${apiBase()}/api/v1/pondhop/sessions/solo/`, {
     method: "POST",
     headers: jsonHeaders(accessToken),
     credentials: "omit",
@@ -121,9 +116,9 @@ export async function createPondhopSoloSession(
 }
 
 export async function fetchMyPondhopSessions(
-  accessToken: string,
+  accessToken: string | null,
 ): Promise<PondhopMySessionsResponse> {
-  const response = await fetch(`${apiBase()}/api/v1/pondhop/sessions/mine/`, {
+  const response = await guestFetch(`${apiBase()}/api/v1/pondhop/sessions/mine/`, {
     headers: jsonHeaders(accessToken),
     credentials: "omit",
   });
@@ -134,7 +129,7 @@ export async function resumePondhopHost(
   accessToken: string,
   code: string,
 ): Promise<PondhopResumeHostResponse> {
-  const response = await fetch(sessionUrl(code, "resume-host/"), {
+  const response = await guestFetch(sessionUrl(code, "resume-host/"), {
     method: "POST",
     headers: jsonHeaders(accessToken),
     credentials: "omit",
@@ -142,12 +137,26 @@ export async function resumePondhopHost(
   return expectJson(response, "Failed to resume this room");
 }
 
+export async function rejoinPondhopSession(
+  code: string,
+  accessToken: string | null,
+): Promise<PondhopJoinResponse | null> {
+  const response = await guestFetch(sessionUrl(code, "rejoin/"), {
+    method: "POST",
+    headers: jsonHeaders(accessToken),
+    credentials: "omit",
+  });
+  if (response.status === 404) return null;
+  if (response.status === 401 || response.status === 403) return null;
+  return expectJson(response, "Failed to rejoin this game");
+}
+
 export async function joinPondhopSession(
   code: string,
   displayName: string,
   accessToken: string | null,
 ): Promise<PondhopJoinResponse> {
-  const response = await fetch(sessionUrl(code, "join/"), {
+  const response = await guestFetch(sessionUrl(code, "join/"), {
     method: "POST",
     headers: jsonHeaders(accessToken),
     credentials: "omit",
@@ -162,7 +171,7 @@ export async function fetchPondhopSession(
   since?: number,
 ): Promise<PondhopSessionState | null> {
   const query = typeof since === "number" ? `?since=${since}` : "";
-  const response = await fetch(`${sessionUrl(code)}${query}`, { cache: "no-store" });
+  const response = await guestFetch(`${sessionUrl(code)}${query}`, { cache: "no-store" });
   if (response.status === 304) return null;
   if (response.status === 404) throw new PondhopRoomNotFoundError();
   return expectJson(response, "Failed to fetch session");
@@ -174,7 +183,7 @@ export async function fetchPondhopHand(
   since?: number,
 ): Promise<PondhopSessionState | null> {
   const query = typeof since === "number" ? `?since=${since}` : "";
-  const response = await fetch(`${sessionUrl(code, "hand/")}${query}`, {
+  const response = await guestFetch(`${sessionUrl(code, "hand/")}${query}`, {
     cache: "no-store",
     headers: { [PLAYER_TOKEN_HEADER]: playerToken },
   });
@@ -185,7 +194,7 @@ export async function fetchPondhopHand(
 }
 
 export async function fetchPondhopLifetimeStats(accessToken: string): Promise<PondhopLifetimeStats> {
-  const response = await fetch(`${apiBase()}/api/v1/pondhop/lifetime-stats/`, {
+  const response = await guestFetch(`${apiBase()}/api/v1/pondhop/lifetime-stats/`, {
     headers: jsonHeaders(accessToken),
     credentials: "omit",
   });
@@ -203,7 +212,7 @@ export async function postPondhopAction(
   const headers = jsonHeaders(opts.accessToken);
   if (opts.playerToken) headers[PLAYER_TOKEN_HEADER] = opts.playerToken;
   if (opts.hostToken) headers[HOST_TOKEN_HEADER] = opts.hostToken;
-  const response = await fetch(sessionUrl(code, "action/"), {
+  const response = await guestFetch(sessionUrl(code, "action/"), {
     method: "POST",
     headers,
     body: JSON.stringify(action),

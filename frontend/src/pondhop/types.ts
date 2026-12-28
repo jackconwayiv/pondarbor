@@ -132,6 +132,8 @@ export type PondhopJoinResponse = {
   player_secret: string;
   session_code: string;
   state_version: number;
+  status?: PondhopStatus;
+  host_secret?: string;
 };
 
 export type PondhopResumeHostResponse = {

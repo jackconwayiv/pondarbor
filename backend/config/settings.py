@@ -87,6 +87,7 @@ CORS_ALLOW_HEADERS = list(default_headers) + [
     "x-queries-host-token",
     "x-pondhop-player-token",
     "x-pondhop-host-token",
+    "x-pondarbor-guest-token",
 ]
 
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
@@ -111,6 +112,7 @@ INSTALLED_APPS = [
     "corsheaders",
     # Site apps
     "users.apps.UsersConfig",
+    "guests.apps.GuestsConfig",
     "quotes.apps.QuotesConfig",
     "friends.apps.FriendsConfig",
     "whatif.apps.WhatifConfig",

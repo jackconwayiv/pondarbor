@@ -13,6 +13,20 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
+from guests.identity import (
+    attach_guest_secret,
+    bind_guest_to_seat,
+    ensure_guest,
+    find_reclaimable_seat,
+    join_seat_decision,
+    maybe_bind_request_guest,
+    mine_access,
+    my_seat_for_viewer,
+    remember_guest_display_name,
+    request_user,
+    resolve_guest,
+    sessions_mine_q,
+)
 from users.permissions import IsApprovedUser
 
 from getranked import constants
@@ -127,7 +141,9 @@ def _find_player_by_token(players: list[GetRankedPlayer], token: str) -> GetRank
 
 
 def _player_from_request(players: list[GetRankedPlayer], request) -> GetRankedPlayer | None:
-    return _find_player_by_token(players, request.headers.get(PLAYER_TOKEN_HEADER, ""))
+    player = _find_player_by_token(players, request.headers.get(PLAYER_TOKEN_HEADER, ""))
+    maybe_bind_request_guest(player, request)
+    return player
 
 
 def _owner_ok(session: GetRankedSession, request) -> bool:
@@ -246,6 +262,7 @@ def create_session(request):
             player = GetRankedPlayer.objects.create(
                 session=session,
                 user=request.user,
+                guest=resolve_guest(request),
                 display_name=display_name,
                 avatar_emoji=_pick_avatar_emoji([]),
                 seat_order=0,
@@ -288,7 +305,7 @@ def resume_host_session(request, code: str):
 _LOBBY_STATUSES = frozenset((Status.LOBBY,))
 
 
-def _serialize_my_session_row(session: GetRankedSession, user_id: int) -> dict:
+def _serialize_my_session_row(session: GetRankedSession, user, guest) -> dict:
     players = list(session.players.all())
     result_payload: dict | None = None
     try:
@@ -305,7 +322,8 @@ def _serialize_my_session_row(session: GetRankedSession, user_id: int) -> dict:
         }
     except ObjectDoesNotExist:
         pass
-    mine = next((p for p in players if p.user_id == user_id), None)
+    mine = my_seat_for_viewer(players, user, guest)
+    uid = getattr(user, "id", None)
     return {
         "short_code": session.short_code,
         "status": session.status,
@@ -314,7 +332,7 @@ def _serialize_my_session_row(session: GetRankedSession, user_id: int) -> dict:
         "updated_at": session.updated_at,
         "current_round": session.current_round,
         "round_count": session.round_count,
-        "is_owner": session.owner_id == user_id,
+        "is_owner": uid is not None and session.owner_id == uid,
         "player_names": [p.display_name for p in players],
         "result": result_payload,
         "player_secret": str(mine.player_secret) if mine else None,
@@ -324,13 +342,15 @@ def _serialize_my_session_row(session: GetRankedSession, user_id: int) -> dict:
 
 
 @api_view(["GET"])
-@permission_classes([IsAuthenticated, IsApprovedUser])
+@permission_classes([AllowAny])
 def list_my_sessions(request):
     """Rooms the user hosts or holds a seat in, grouped for Continue / resume banners."""
+    user, guest, allowed = mine_access(request)
+    if not allowed:
+        return _bad("Sign in or continue as a guest to see your games.", status.HTTP_403_FORBIDDEN)
     close_stale_open_lobby_sessions()
-    uid = int(request.user.id)
     sessions = list(
-        GetRankedSession.objects.filter(Q(owner_id=uid) | Q(players__user_id=uid))
+        GetRankedSession.objects.filter(sessions_mine_q(user, guest))
         .distinct()
         .select_related("result")
         .prefetch_related(
@@ -340,12 +360,14 @@ def list_my_sessions(request):
     )
     return Response(
         {
-            "open_lobby": [_serialize_my_session_row(s, uid) for s in sessions if s.status in _LOBBY_STATUSES],
+            "open_lobby": [
+                _serialize_my_session_row(s, user, guest) for s in sessions if s.status in _LOBBY_STATUSES
+            ],
             "in_progress": [
-                _serialize_my_session_row(s, uid) for s in sessions if s.status in IN_GAME_STATUSES
+                _serialize_my_session_row(s, user, guest) for s in sessions if s.status in IN_GAME_STATUSES
             ],
             "completed": [
-                _serialize_my_session_row(s, uid) for s in sessions if s.status == Status.ENDED
+                _serialize_my_session_row(s, user, guest) for s in sessions if s.status == Status.ENDED
             ],
         }
     )
@@ -357,14 +379,7 @@ def my_lifetime_stats(request):
     return Response(full_lifetime_stats_for_user(int(request.user.id)))
 
 
-@api_view(["POST"])
-@permission_classes([IsAuthenticated])
-def rejoin_session(request, code: str):
-    """Return the signed-in player's existing seat after a disconnect or lost tab token."""
-    session = _load_session(code)
-    seat = GetRankedPlayer.objects.filter(session_id=session.id, user_id=request.user.id).first()
-    if seat is None:
-        return _bad("You do not have a seat in this room.", status.HTTP_404_NOT_FOUND)
+def _rejoin_body(session, seat, user, new_secret=None):
     body = {
         "player": _player_payload(session, seat),
         "player_secret": str(seat.player_secret),
@@ -372,9 +387,23 @@ def rejoin_session(request, code: str):
         "status": session.status,
         "state_version": session.state_version,
     }
-    if session.owner_id == request.user.id:
+    if user is not None and session.owner_id == user.id:
         body["host_secret"] = str(session.host_secret)
-    return Response(body)
+    return attach_guest_secret(body, new_secret)
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def rejoin_session(request, code: str):
+    """Return an existing seat for the signed-in user or this browser's guest identity."""
+    user = request_user(request)
+    guest = resolve_guest(request)
+    session = _load_session(code)
+    seat = find_reclaimable_seat(GetRankedPlayer, session.id, user, guest)
+    if seat is None:
+        return _bad("You do not have a seat in this room.", status.HTTP_404_NOT_FOUND)
+    bind_guest_to_seat(seat, guest)
+    return Response(_rejoin_body(session, seat, user))
 
 
 @api_view(["POST"])
@@ -383,11 +412,18 @@ def join_session(request, code: str):
     serializer = JoinSessionSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
     display_name = serializer.validated_data["display_name"]
-    user = request.user if getattr(request.user, "is_authenticated", False) else None
+    user = request_user(request)
+    guest, new_secret = ensure_guest(request)
 
     with transaction.atomic():
         session = _load_session_locked(code)
         players = ordered_players(session)
+        existing, blocked = join_seat_decision(GetRankedPlayer, session.id, user, guest)
+        if blocked:
+            return _bad("This device already has a seat in this room.")
+        if existing is not None:
+            bind_guest_to_seat(existing, guest)
+            return Response(_rejoin_body(session, existing, user, new_secret))
         if session.status != Status.LOBBY:
             return _bad("This game has already started. New players cannot join.")
         if len(players) >= constants.MAX_PLAYERS:
@@ -400,12 +436,14 @@ def join_session(request, code: str):
             player = GetRankedPlayer.objects.create(
                 session=session,
                 user=user,
+                guest=guest,
                 display_name=display_name,
                 avatar_emoji=_pick_avatar_emoji(players),
                 seat_order=_next_seat_order(session),
             )
         except IntegrityError:
             return _bad("You already have a seat in this room.")
+        remember_guest_display_name(guest, display_name)
         state = dict(session.state or {})
         if user is not None and session.owner_id == user.id and not state.get("host_player_id"):
             state["host_player_id"] = player.id
@@ -425,7 +463,7 @@ def join_session(request, code: str):
     }
     if user is not None and session.owner_id == user.id:
         body["host_secret"] = str(session.host_secret)
-    return Response(body, status=status.HTTP_201_CREATED)
+    return Response(attach_guest_secret(body, new_secret), status=status.HTTP_201_CREATED)
 
 
 @api_view(["GET"])

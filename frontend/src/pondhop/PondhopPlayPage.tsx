@@ -8,7 +8,7 @@ import {
   type DragStartEvent,
 } from "@dnd-kit/core";
 import { HStack, Stack, Text } from "@chakra-ui/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 
 import { AppModal } from "../components/AppModal";
@@ -18,10 +18,9 @@ import {
   PondhopRoomNotFoundError,
   PondhopSeatNotFoundError,
   clearPlayerToken,
-  loadHostToken,
-  loadPlayerToken,
   postPondhopAction,
 } from "./api";
+import { usePondhopSeatTokens } from "./usePondhopSeatTokens";
 import {
   FlyCardView,
   FrogCardView,
@@ -75,8 +74,7 @@ export default function PondhopPlayPage() {
   const navigate = useNavigate();
   const { code = "" } = useParams();
   const roomCode = code.toUpperCase();
-  const playerToken = useMemo(() => loadPlayerToken(roomCode), [roomCode]);
-  const hostToken = useMemo(() => loadHostToken(roomCode), [roomCode]);
+  const { playerToken, hostToken, reclaiming } = usePondhopSeatTokens(roomCode);
   const [session, setSession] = useState<PondhopSessionState | null>(null);
   const [visual, setVisual] = useState<PondhopGameState | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -254,6 +252,16 @@ export default function PondhopPlayPage() {
     } finally {
       setBusy(false);
     }
+  }
+
+  if (reclaiming) {
+    return (
+      <div className="pondhop-app pondhop-play">
+        <div className="pondhop-shell">
+          <Text>Looking for your seat…</Text>
+        </div>
+      </div>
+    );
   }
 
   if (!playerToken || fatal) {

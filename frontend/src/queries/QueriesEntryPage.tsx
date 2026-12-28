@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link as RouterLink, useNavigate, useSearchParams } from "react-router";
 
 import { useAppSession } from "../auth/AppSessionContext";
+import { loadGuestDisplayName } from "../guest/guestIdentity";
 import PondButton from "../PondButton";
 import { APP_SHELL_TAB_LIST_PROPS, APP_SHELL_TAB_TRIGGER_PROPS } from "../theme/appShellTabs";
 import {
@@ -17,6 +18,7 @@ import {
   fetchMyQueriesSessions,
   fetchQueriesSession,
   joinQueriesSession,
+  rejoinQueriesSession,
   listStoredQueriesPlayerCodes,
   loadPlayerToken,
   resumeQueriesHost,
@@ -103,15 +105,18 @@ export default function QueriesEntryPage() {
 
   useEffect(() => {
     const raw = sessionUser?.profile?.display_name ?? "";
-    setName(isAuthenticated && raw ? sanitizeDisplayNameInput(raw).trim() : "");
+    if (isAuthenticated && raw) {
+      setName(sanitizeDisplayNameInput(raw).trim());
+      return;
+    }
+    setName(sanitizeDisplayNameInput(loadGuestDisplayName()).trim());
   }, [isAuthenticated, sessionUser?.profile?.display_name]);
 
   useEffect(() => {
-    if (!isAuthenticated || !canHost) return;
     let cancelled = false;
     void (async () => {
       try {
-        const token = await getApiAccessToken();
+        const token = isAuthenticated ? await getApiAccessToken() : null;
         const data = await fetchMyQueriesSessions(token);
         if (!cancelled) setMine(data);
       } catch (e) {
@@ -121,7 +126,7 @@ export default function QueriesEntryPage() {
     return () => {
       cancelled = true;
     };
-  }, [canHost, getApiAccessToken, isAuthenticated]);
+  }, [getApiAccessToken, isAuthenticated]);
 
   useEffect(() => {
     const codes = listStoredQueriesPlayerCodes();
@@ -239,6 +244,19 @@ export default function QueriesEntryPage() {
     setError(null);
     try {
       const token = isAuthenticated ? await getApiAccessToken() : null;
+      const rejoined = await rejoinQueriesSession(joinCode, token);
+      if (rejoined) {
+        savePlayerToken(rejoined.session_code, rejoined.player_secret);
+        if (rejoined.host_secret) saveHostToken(rejoined.session_code, rejoined.host_secret);
+        navigate(roomPath(rejoined.session_code, rejoined.status ?? joinPreview?.status ?? "lobby"));
+        return;
+      }
+      if (joinStarted) {
+        setError(
+          "That game has already started. New players can't join. If you were already playing, tap Resume above.",
+        );
+        return;
+      }
       const res = await joinQueriesSession(joinCode, trimmedName, token);
       savePlayerToken(res.session_code, res.player_secret);
       navigate(`/queries/lobby/${res.session_code}`);
@@ -432,7 +450,7 @@ export default function QueriesEntryPage() {
                 onChange={(e) => setJoinCode(sanitizeRoomCodeInput(e.target.value))}
               />
             </Stack>
-            {alreadySeated ? null : nameField}
+            {alreadySeated || joinStarted ? null : nameField}
             {joinNotFound ? (
               <QueriesError message="Room code not found. Double-check it with the host." />
             ) : null}
@@ -455,11 +473,11 @@ export default function QueriesEntryPage() {
               disabled={
                 joinCode.length !== 4 ||
                 joinNotFound ||
-                (!alreadySeated && (!trimmedName || nameTaken || joinStarted))
+                (!alreadySeated && !joinStarted && (!trimmedName || nameTaken))
               }
               onClick={() => void handleJoin()}
             >
-              {alreadySeated ? "Back to my seat" : "Join game"}
+              {alreadySeated || joinStarted ? "Back to my seat" : "Join game"}
             </PondButton>
           </Stack>
         </Tabs.Content>

@@ -1,3 +1,5 @@
+import { guestFetch } from "../guest/guestIdentity";
+import { clearSeatToken, listStoredSeatCodes, loadSeatToken, saveSeatToken } from "../guest/seatTokenStorage";
 import type {
   QueriesAction,
   QueriesCreateResponse,
@@ -78,41 +80,34 @@ async function expectJson<T>(response: Response, fallback: string): Promise<T> {
 }
 
 export function savePlayerToken(code: string, token: string): void {
-  sessionStorage.setItem(`${PLAYER_TOKEN_PREFIX}${code.toUpperCase()}`, token);
+  saveSeatToken(`${PLAYER_TOKEN_PREFIX}${code.toUpperCase()}`, token);
 }
 
 export function loadPlayerToken(code: string): string | null {
-  return sessionStorage.getItem(`${PLAYER_TOKEN_PREFIX}${code.toUpperCase()}`);
+  return loadSeatToken(`${PLAYER_TOKEN_PREFIX}${code.toUpperCase()}`);
 }
 
 export function clearPlayerToken(code: string): void {
-  sessionStorage.removeItem(`${PLAYER_TOKEN_PREFIX}${code.toUpperCase()}`);
+  clearSeatToken(`${PLAYER_TOKEN_PREFIX}${code.toUpperCase()}`);
 }
 
 export function saveHostToken(code: string, token: string): void {
-  sessionStorage.setItem(`${HOST_TOKEN_PREFIX}${code.toUpperCase()}`, token);
+  saveSeatToken(`${HOST_TOKEN_PREFIX}${code.toUpperCase()}`, token);
 }
 
 export function loadHostToken(code: string): string | null {
-  return sessionStorage.getItem(`${HOST_TOKEN_PREFIX}${code.toUpperCase()}`);
+  return loadSeatToken(`${HOST_TOKEN_PREFIX}${code.toUpperCase()}`);
 }
 
 export function listStoredQueriesPlayerCodes(): string[] {
-  const codes: string[] = [];
-  for (let i = 0; i < sessionStorage.length; i++) {
-    const key = sessionStorage.key(i);
-    if (!key?.startsWith(PLAYER_TOKEN_PREFIX)) continue;
-    const code = key.slice(PLAYER_TOKEN_PREFIX.length).trim().toUpperCase();
-    if (code.length === 4) codes.push(code);
-  }
-  return codes;
+  return listStoredSeatCodes(PLAYER_TOKEN_PREFIX);
 }
 
 export async function createQueriesSession(
   accessToken: string,
   payload: { display_name?: string } = {},
 ): Promise<QueriesCreateResponse> {
-  const response = await fetch(`${apiBase()}/api/v1/queries/sessions/`, {
+  const response = await guestFetch(`${apiBase()}/api/v1/queries/sessions/`, {
     method: "POST",
     headers: jsonHeaders(accessToken),
     credentials: "omit",
@@ -122,9 +117,9 @@ export async function createQueriesSession(
 }
 
 export async function fetchMyQueriesSessions(
-  accessToken: string,
+  accessToken: string | null,
 ): Promise<QueriesMySessionsResponse> {
-  const response = await fetch(`${apiBase()}/api/v1/queries/sessions/mine/`, {
+  const response = await guestFetch(`${apiBase()}/api/v1/queries/sessions/mine/`, {
     headers: jsonHeaders(accessToken),
     credentials: "omit",
   });
@@ -135,7 +130,7 @@ export async function resumeQueriesHost(
   accessToken: string,
   code: string,
 ): Promise<QueriesResumeHostResponse> {
-  const response = await fetch(sessionUrl(code, "resume-host/"), {
+  const response = await guestFetch(sessionUrl(code, "resume-host/"), {
     method: "POST",
     headers: jsonHeaders(accessToken),
     credentials: "omit",
@@ -143,12 +138,26 @@ export async function resumeQueriesHost(
   return expectJson(response, "Failed to resume this room");
 }
 
+export async function rejoinQueriesSession(
+  code: string,
+  accessToken: string | null,
+): Promise<QueriesJoinResponse | null> {
+  const response = await guestFetch(sessionUrl(code, "rejoin/"), {
+    method: "POST",
+    headers: jsonHeaders(accessToken),
+    credentials: "omit",
+  });
+  if (response.status === 404) return null;
+  if (response.status === 401 || response.status === 403) return null;
+  return expectJson(response, "Failed to rejoin this game");
+}
+
 export async function joinQueriesSession(
   code: string,
   displayName: string,
   accessToken: string | null,
 ): Promise<QueriesJoinResponse> {
-  const response = await fetch(sessionUrl(code, "join/"), {
+  const response = await guestFetch(sessionUrl(code, "join/"), {
     method: "POST",
     headers: jsonHeaders(accessToken),
     credentials: "omit",
@@ -163,7 +172,7 @@ export async function fetchQueriesSession(
   since?: number,
 ): Promise<QueriesSessionState | null> {
   const query = typeof since === "number" ? `?since=${since}` : "";
-  const response = await fetch(`${sessionUrl(code)}${query}`, { cache: "no-store" });
+  const response = await guestFetch(`${sessionUrl(code)}${query}`, { cache: "no-store" });
   if (response.status === 304) return null;
   if (response.status === 404) throw new QueriesRoomNotFoundError();
   return expectJson(response, "Failed to fetch session");
@@ -178,7 +187,7 @@ export async function fetchQueriesHand(
   const query = typeof since === "number" ? `?since=${since}` : "";
   const headers: Record<string, string> = { [PLAYER_TOKEN_HEADER]: playerToken };
   if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
-  const response = await fetch(`${sessionUrl(code, "hand/")}${query}`, {
+  const response = await guestFetch(`${sessionUrl(code, "hand/")}${query}`, {
     cache: "no-store",
     headers,
   });
@@ -196,7 +205,7 @@ export async function postQueriesAction(
   const headers = jsonHeaders(opts.accessToken);
   if (opts.playerToken) headers[PLAYER_TOKEN_HEADER] = opts.playerToken;
   if (opts.hostToken) headers[HOST_TOKEN_HEADER] = opts.hostToken;
-  const response = await fetch(sessionUrl(code, "action/"), {
+  const response = await guestFetch(sessionUrl(code, "action/"), {
     method: "POST",
     headers,
     body: JSON.stringify(action),
@@ -216,7 +225,7 @@ export async function listQueriesPrompts(
   const params = new URLSearchParams();
   if (opts.q?.trim()) params.set("q", opts.q.trim());
   if (opts.listFilter && opts.listFilter !== "all") params.set("list_filter", opts.listFilter);
-  const response = await fetch(adminUrl("prompts/", params), {
+  const response = await guestFetch(adminUrl("prompts/", params), {
     headers: jsonHeaders(accessToken),
   });
   return expectJson(response, "Failed to list prompts");
@@ -232,7 +241,7 @@ export async function createQueriesPrompt(
   accessToken: string,
   payload: { text: string; is_active?: boolean },
 ): Promise<QueriesPromptAdmin> {
-  const response = await fetch(adminUrl("prompts/"), {
+  const response = await guestFetch(adminUrl("prompts/"), {
     method: "POST",
     headers: jsonHeaders(accessToken),
     body: JSON.stringify(payload),
@@ -245,7 +254,7 @@ export async function patchQueriesPrompt(
   id: number,
   payload: QueriesPromptPatch,
 ): Promise<QueriesPromptAdmin> {
-  const response = await fetch(adminUrl(`prompts/${id}/`), {
+  const response = await guestFetch(adminUrl(`prompts/${id}/`), {
     method: "PATCH",
     headers: jsonHeaders(accessToken),
     body: JSON.stringify(payload),
@@ -254,7 +263,7 @@ export async function patchQueriesPrompt(
 }
 
 export async function deleteQueriesPrompt(accessToken: string, id: number): Promise<void> {
-  const response = await fetch(adminUrl(`prompts/${id}/`), {
+  const response = await guestFetch(adminUrl(`prompts/${id}/`), {
     method: "DELETE",
     headers: jsonHeaders(accessToken),
   });
@@ -270,7 +279,7 @@ export async function bulkImportQueriesPrompts(
   skipped: string[];
   prompts: QueriesPromptAdmin[];
 }> {
-  const response = await fetch(adminUrl("prompts/bulk-import/"), {
+  const response = await guestFetch(adminUrl("prompts/bulk-import/"), {
     method: "POST",
     headers: jsonHeaders(accessToken),
     body: JSON.stringify({ text }),
@@ -293,7 +302,7 @@ export function queriesReviewPatch(approve: boolean): {
 export async function fetchQueriesPendingCount(
   accessToken: string,
 ): Promise<QueriesPendingCount> {
-  const response = await fetch(adminUrl("pending-count/"), {
+  const response = await guestFetch(adminUrl("pending-count/"), {
     headers: jsonHeaders(accessToken),
   });
   return expectJson(response, "Failed to load pending count");
@@ -303,7 +312,7 @@ export async function proposeQueriesPrompt(
   accessToken: string,
   payload: { text: string },
 ): Promise<QueriesPromptAdmin> {
-  const response = await fetch(adminUrl("prompts/propose/"), {
+  const response = await guestFetch(adminUrl("prompts/propose/"), {
     method: "POST",
     headers: jsonHeaders(accessToken),
     body: JSON.stringify(payload),
@@ -312,7 +321,7 @@ export async function proposeQueriesPrompt(
 }
 
 export async function fetchQueriesHearts(accessToken: string): Promise<QueriesHeartRow[]> {
-  const response = await fetch(`${apiBase()}/api/v1/queries/hearts/`, {
+  const response = await guestFetch(`${apiBase()}/api/v1/queries/hearts/`, {
     headers: jsonHeaders(accessToken),
     credentials: "omit",
   });
@@ -320,7 +329,7 @@ export async function fetchQueriesHearts(accessToken: string): Promise<QueriesHe
 }
 
 export async function fetchQueriesSolo(accessToken: string): Promise<QueriesSoloState> {
-  const response = await fetch(`${apiBase()}/api/v1/queries/solo/`, {
+  const response = await guestFetch(`${apiBase()}/api/v1/queries/solo/`, {
     headers: jsonHeaders(accessToken),
     credentials: "omit",
   });
@@ -328,7 +337,7 @@ export async function fetchQueriesSolo(accessToken: string): Promise<QueriesSolo
 }
 
 export async function startQueriesSolo(accessToken: string): Promise<QueriesSoloState> {
-  const response = await fetch(`${apiBase()}/api/v1/queries/solo/start/`, {
+  const response = await guestFetch(`${apiBase()}/api/v1/queries/solo/start/`, {
     method: "POST",
     headers: jsonHeaders(accessToken),
     credentials: "omit",
@@ -341,7 +350,7 @@ export async function postQueriesSoloAction(
   accessToken: string,
   payload: { type: "save" | "next" | "skip" | "heart"; body?: string; shared?: boolean },
 ): Promise<QueriesSoloState> {
-  const response = await fetch(`${apiBase()}/api/v1/queries/solo/action/`, {
+  const response = await guestFetch(`${apiBase()}/api/v1/queries/solo/action/`, {
     method: "POST",
     headers: jsonHeaders(accessToken),
     credentials: "omit",

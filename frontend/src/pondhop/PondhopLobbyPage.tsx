@@ -1,5 +1,5 @@
 import { Heading, HStack, Stack, Text } from "@chakra-ui/react";
-import { useMemo, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 
 import { useAppSession } from "../auth/AppSessionContext";
@@ -10,10 +10,9 @@ import {
   PondhopRoomNotFoundError,
   PondhopSeatNotFoundError,
   clearPlayerToken,
-  loadHostToken,
-  loadPlayerToken,
   postPondhopAction,
 } from "./api";
+import { usePondhopSeatTokens } from "./usePondhopSeatTokens";
 import type { PondhopAction, PondhopSessionState } from "./types";
 import { usePondhopSessionSync } from "./usePondhopSessionSync";
 import "./pondhop.css";
@@ -23,8 +22,7 @@ export default function PondhopLobbyPage() {
   const { isAuthenticated } = useAppSession();
   const { code = "" } = useParams();
   const roomCode = code.toUpperCase();
-  const playerToken = useMemo(() => loadPlayerToken(roomCode), [roomCode]);
-  const hostToken = useMemo(() => loadHostToken(roomCode), [roomCode]);
+  const { playerToken, hostToken, reclaiming } = usePondhopSeatTokens(roomCode);
   const [session, setSession] = useState<PondhopSessionState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [fatal, setFatal] = useState<string | null>(null);
@@ -65,6 +63,18 @@ export default function PondhopLobbyPage() {
     } finally {
       setBusy(false);
     }
+  }
+
+  if (reclaiming) {
+    return (
+      <div className="pondhop-app">
+        <div className="pondhop-shell">
+          <div className="pondhop-card-panel">
+            <Text fontSize={APP_TEXT_SIZES.body}>Looking for your seat…</Text>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   if (!playerToken || fatal) {

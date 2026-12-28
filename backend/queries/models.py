@@ -68,6 +68,13 @@ class QueryPlayer(models.Model):
         on_delete=models.SET_NULL,
         related_name="queries_players",
     )
+    guest = models.ForeignKey(
+        "guests.GuestIdentity",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="queries_players",
+    )
     display_name = models.CharField(max_length=80)
     avatar_emoji = models.CharField(max_length=10)
     connection_count = models.PositiveIntegerField(default=0)
@@ -84,6 +91,11 @@ class QueryPlayer(models.Model):
                 fields=["session", "user"],
                 condition=Q(user__isnull=False),
                 name="uniq_queries_session_user_seat",
+            ),
+            models.UniqueConstraint(
+                fields=["session", "guest"],
+                condition=Q(guest__isnull=False),
+                name="uniq_queries_session_guest_seat",
             ),
         ]
 

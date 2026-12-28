@@ -252,7 +252,8 @@ export async function fetchBootstrapSession(accessToken: string): Promise<{
   inbox: ApiBootstrapInboxResponse;
 }> {
   const base = apiBase();
-  const response = await fetch(`${base}/api/v1/users/bootstrap/`, {
+  const { guestFetch } = await import("../guest/guestIdentity");
+  const response = await guestFetch(`${base}/api/v1/users/bootstrap/`, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${accessToken}`,

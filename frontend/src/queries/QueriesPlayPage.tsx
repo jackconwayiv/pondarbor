@@ -1,5 +1,5 @@
 import { Heading, HStack, Stack, Text } from "@chakra-ui/react";
-import { useMemo, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 
 import { useAppSession } from "../auth/AppSessionContext";
@@ -9,10 +9,9 @@ import {
   QueriesRoomNotFoundError,
   QueriesSeatNotFoundError,
   clearPlayerToken,
-  loadHostToken,
-  loadPlayerToken,
   postQueriesAction,
 } from "./api";
+import { useQueriesSeatTokens } from "./useQueriesSeatTokens";
 import {
   QueriesAvatar,
   QueriesBanner,
@@ -29,8 +28,7 @@ export default function QueriesPlayPage() {
   const { code = "" } = useParams();
   const roomCode = code.toUpperCase();
   const { isAuthenticated, getApiAccessToken } = useAppSession();
-  const playerToken = useMemo(() => loadPlayerToken(roomCode), [roomCode]);
-  const hostToken = useMemo(() => loadHostToken(roomCode), [roomCode]);
+  const { playerToken, hostToken, reclaiming } = useQueriesSeatTokens(roomCode);
   const [session, setSession] = useState<QueriesSessionState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [fatal, setFatal] = useState<string | null>(null);
@@ -76,6 +74,16 @@ export default function QueriesPlayPage() {
     } finally {
       setBusy(false);
     }
+  }
+
+  if (reclaiming) {
+    return (
+      <QueriesShell>
+        <QueriesCard>
+          <Text fontSize={APP_TEXT_SIZES.body}>Looking for your seat…</Text>
+        </QueriesCard>
+      </QueriesShell>
+    );
   }
 
   if (!playerToken || fatal) {

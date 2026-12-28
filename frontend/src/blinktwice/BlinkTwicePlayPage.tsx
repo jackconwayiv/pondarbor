@@ -751,7 +751,7 @@ export default function BlinkTwicePlayPage() {
             <Heading size="md">👀 Room {roomCode}</Heading>
             <Text fontSize={APP_TEXT_SIZES.body}>
               {fatal ??
-                "This device doesn't have a seat in this game. If you were already playing, sign in with the same account, or go back to Blink Twice and tap Resume."}
+                "This device doesn't have a seat in this game. If you were already playing, go back to Blink Twice and tap Resume."}
             </Text>
             <PondButton alignSelf="flex-start" onClick={() => navigate("/blinktwice")}>
               Back to Blink Twice

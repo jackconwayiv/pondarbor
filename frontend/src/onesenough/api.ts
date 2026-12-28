@@ -1,3 +1,5 @@
+import { guestFetch } from "../guest/guestIdentity";
+import { clearSeatToken, listStoredSeatCodes, loadSeatToken, saveSeatToken } from "../guest/seatTokenStorage";
 import type {
   OnesEnoughAction,
   OnesEnoughCreateResponse,
@@ -79,45 +81,38 @@ async function expectJson<T>(response: Response, fallback: string): Promise<T> {
 }
 
 export function savePlayerToken(code: string, token: string): void {
-  sessionStorage.setItem(`${PLAYER_TOKEN_PREFIX}${code.toUpperCase()}`, token);
+  saveSeatToken(`${PLAYER_TOKEN_PREFIX}${code.toUpperCase()}`, token);
 }
 
 export function loadPlayerToken(code: string): string | null {
-  return sessionStorage.getItem(`${PLAYER_TOKEN_PREFIX}${code.toUpperCase()}`);
+  return loadSeatToken(`${PLAYER_TOKEN_PREFIX}${code.toUpperCase()}`);
 }
 
 export function clearPlayerToken(code: string): void {
-  sessionStorage.removeItem(`${PLAYER_TOKEN_PREFIX}${code.toUpperCase()}`);
+  clearSeatToken(`${PLAYER_TOKEN_PREFIX}${code.toUpperCase()}`);
 }
 
 export function saveHostToken(code: string, token: string): void {
-  sessionStorage.setItem(`${HOST_TOKEN_PREFIX}${code.toUpperCase()}`, token);
+  saveSeatToken(`${HOST_TOKEN_PREFIX}${code.toUpperCase()}`, token);
 }
 
 export function loadHostToken(code: string): string | null {
-  return sessionStorage.getItem(`${HOST_TOKEN_PREFIX}${code.toUpperCase()}`);
+  return loadSeatToken(`${HOST_TOKEN_PREFIX}${code.toUpperCase()}`);
 }
 
 export function clearHostToken(code: string): void {
-  sessionStorage.removeItem(`${HOST_TOKEN_PREFIX}${code.toUpperCase()}`);
+  clearSeatToken(`${HOST_TOKEN_PREFIX}${code.toUpperCase()}`);
 }
 
 export function listStoredOnesEnoughPlayerCodes(): string[] {
-  const codes: string[] = [];
-  for (let i = 0; i < sessionStorage.length; i++) {
-    const key = sessionStorage.key(i);
-    if (!key?.startsWith(PLAYER_TOKEN_PREFIX)) continue;
-    const code = key.slice(PLAYER_TOKEN_PREFIX.length).trim().toUpperCase();
-    if (code.length === 4) codes.push(code);
-  }
-  return codes;
+  return listStoredSeatCodes(PLAYER_TOKEN_PREFIX);
 }
 
 export async function createOnesEnoughSession(
   accessToken: string,
   payload: { display_name?: string; tv_hosted?: boolean } = {},
 ): Promise<OnesEnoughCreateResponse> {
-  const response = await fetch(`${apiBase()}/api/v1/onesenough/sessions/`, {
+  const response = await guestFetch(`${apiBase()}/api/v1/onesenough/sessions/`, {
     method: "POST",
     headers: jsonHeaders(accessToken),
     credentials: "omit",
@@ -127,9 +122,9 @@ export async function createOnesEnoughSession(
 }
 
 export async function fetchMyOnesEnoughSessions(
-  accessToken: string,
+  accessToken: string | null,
 ): Promise<OnesEnoughMySessionsResponse> {
-  const response = await fetch(`${apiBase()}/api/v1/onesenough/sessions/mine/`, {
+  const response = await guestFetch(`${apiBase()}/api/v1/onesenough/sessions/mine/`, {
     headers: jsonHeaders(accessToken),
     credentials: "omit",
   });
@@ -139,7 +134,7 @@ export async function fetchMyOnesEnoughSessions(
 export async function fetchOnesEnoughLifetimeStats(
   accessToken: string,
 ): Promise<OnesEnoughFullLifetimeStats> {
-  const response = await fetch(`${apiBase()}/api/v1/onesenough/lifetime-stats/`, {
+  const response = await guestFetch(`${apiBase()}/api/v1/onesenough/lifetime-stats/`, {
     headers: jsonHeaders(accessToken),
     credentials: "omit",
   });
@@ -153,7 +148,7 @@ export async function resumeOnesEnoughHost(
   accessToken: string,
   code: string,
 ): Promise<OnesEnoughResumeHostResponse> {
-  const response = await fetch(sessionUrl(code, "resume-host/"), {
+  const response = await guestFetch(sessionUrl(code, "resume-host/"), {
     method: "POST",
     headers: jsonHeaders(accessToken),
     credentials: "omit",
@@ -163,9 +158,9 @@ export async function resumeOnesEnoughHost(
 
 export async function rejoinOnesEnoughSession(
   code: string,
-  accessToken: string,
+  accessToken: string | null,
 ): Promise<OnesEnoughJoinResponse | null> {
-  const response = await fetch(sessionUrl(code, "rejoin/"), {
+  const response = await guestFetch(sessionUrl(code, "rejoin/"), {
     method: "POST",
     headers: jsonHeaders(accessToken),
     credentials: "omit",
@@ -180,7 +175,7 @@ export async function joinOnesEnoughSession(
   displayName: string,
   accessToken: string | null,
 ): Promise<OnesEnoughJoinResponse> {
-  const response = await fetch(sessionUrl(code, "join/"), {
+  const response = await guestFetch(sessionUrl(code, "join/"), {
     method: "POST",
     headers: jsonHeaders(accessToken),
     credentials: "omit",
@@ -195,7 +190,7 @@ export async function fetchOnesEnoughSession(
   since?: number,
 ): Promise<OnesEnoughSessionState | null> {
   const query = typeof since === "number" ? `?since=${since}` : "";
-  const response = await fetch(`${sessionUrl(code)}${query}`, { cache: "no-store" });
+  const response = await guestFetch(`${sessionUrl(code)}${query}`, { cache: "no-store" });
   if (response.status === 304) return null;
   if (response.status === 404) throw new OnesEnoughRoomNotFoundError();
   return expectJson(response, "Failed to fetch session");
@@ -207,7 +202,7 @@ export async function fetchOnesEnoughHand(
   since?: number,
 ): Promise<OnesEnoughSessionState | null> {
   const query = typeof since === "number" ? `?since=${since}` : "";
-  const response = await fetch(`${sessionUrl(code, "hand/")}${query}`, {
+  const response = await guestFetch(`${sessionUrl(code, "hand/")}${query}`, {
     cache: "no-store",
     headers: { [PLAYER_TOKEN_HEADER]: playerToken },
   });
@@ -225,7 +220,7 @@ export async function postOnesEnoughAction(
   const headers = jsonHeaders();
   if (opts.playerToken) headers[PLAYER_TOKEN_HEADER] = opts.playerToken;
   if (opts.hostToken) headers[HOST_TOKEN_HEADER] = opts.hostToken;
-  const response = await fetch(sessionUrl(code, "action/"), {
+  const response = await guestFetch(sessionUrl(code, "action/"), {
     method: "POST",
     headers,
     body: JSON.stringify(action),
@@ -245,7 +240,7 @@ export async function listOnesEnoughSecretWords(
   const params = new URLSearchParams();
   if (opts.q?.trim()) params.set("q", opts.q.trim());
   if (opts.listFilter && opts.listFilter !== "all") params.set("list_filter", opts.listFilter);
-  const response = await fetch(adminUrl("secret-words/", params), {
+  const response = await guestFetch(adminUrl("secret-words/", params), {
     headers: jsonHeaders(accessToken),
   });
   return expectJson(response, "Failed to list secret words");
@@ -261,7 +256,7 @@ export async function createOnesEnoughSecretWord(
   accessToken: string,
   payload: { text: string; is_active?: boolean },
 ): Promise<OnesEnoughSecretWordAdmin> {
-  const response = await fetch(adminUrl("secret-words/"), {
+  const response = await guestFetch(adminUrl("secret-words/"), {
     method: "POST",
     headers: jsonHeaders(accessToken),
     body: JSON.stringify(payload),
@@ -274,7 +269,7 @@ export async function patchOnesEnoughSecretWord(
   id: number,
   payload: OnesEnoughWordPatch,
 ): Promise<OnesEnoughSecretWordAdmin> {
-  const response = await fetch(adminUrl(`secret-words/${id}/`), {
+  const response = await guestFetch(adminUrl(`secret-words/${id}/`), {
     method: "PATCH",
     headers: jsonHeaders(accessToken),
     body: JSON.stringify(payload),
@@ -283,7 +278,7 @@ export async function patchOnesEnoughSecretWord(
 }
 
 export async function deleteOnesEnoughSecretWord(accessToken: string, id: number): Promise<void> {
-  const response = await fetch(adminUrl(`secret-words/${id}/`), {
+  const response = await guestFetch(adminUrl(`secret-words/${id}/`), {
     method: "DELETE",
     headers: jsonHeaders(accessToken),
   });
@@ -295,7 +290,7 @@ async function bulkImport<T>(
   accessToken: string,
   body: Record<string, string>,
 ): Promise<T> {
-  const response = await fetch(adminUrl(path), {
+  const response = await guestFetch(adminUrl(path), {
     method: "POST",
     headers: jsonHeaders(accessToken),
     body: JSON.stringify(body),
@@ -325,7 +320,7 @@ export async function listOnesEnoughMarquees(
   const params = new URLSearchParams();
   if (opts.q?.trim()) params.set("q", opts.q.trim());
   if (opts.listFilter && opts.listFilter !== "all") params.set("list_filter", opts.listFilter);
-  const response = await fetch(adminUrl("marquees/", params), {
+  const response = await guestFetch(adminUrl("marquees/", params), {
     headers: jsonHeaders(accessToken),
   });
   return expectJson(response, "Failed to list marquees");
@@ -335,7 +330,7 @@ export async function createOnesEnoughMarquee(
   accessToken: string,
   payload: { text: string; is_active?: boolean },
 ): Promise<OnesEnoughMarqueeAdmin> {
-  const response = await fetch(adminUrl("marquees/"), {
+  const response = await guestFetch(adminUrl("marquees/"), {
     method: "POST",
     headers: jsonHeaders(accessToken),
     body: JSON.stringify(payload),
@@ -348,7 +343,7 @@ export async function patchOnesEnoughMarquee(
   id: number,
   payload: OnesEnoughWordPatch,
 ): Promise<OnesEnoughMarqueeAdmin> {
-  const response = await fetch(adminUrl(`marquees/${id}/`), {
+  const response = await guestFetch(adminUrl(`marquees/${id}/`), {
     method: "PATCH",
     headers: jsonHeaders(accessToken),
     body: JSON.stringify(payload),
@@ -357,7 +352,7 @@ export async function patchOnesEnoughMarquee(
 }
 
 export async function deleteOnesEnoughMarquee(accessToken: string, id: number): Promise<void> {
-  const response = await fetch(adminUrl(`marquees/${id}/`), {
+  const response = await guestFetch(adminUrl(`marquees/${id}/`), {
     method: "DELETE",
     headers: jsonHeaders(accessToken),
   });
@@ -379,7 +374,7 @@ export function bulkImportOnesEnoughMarquees(
 export async function listOnesEnoughSuggestAxes(
   accessToken: string,
 ): Promise<OnesEnoughSuggestAxis[]> {
-  const response = await fetch(adminUrl("suggest-axes/"), {
+  const response = await guestFetch(adminUrl("suggest-axes/"), {
     headers: jsonHeaders(accessToken),
   });
   return expectJson(response, "Failed to list suggest categories");
@@ -389,7 +384,7 @@ export async function createOnesEnoughSuggestAxis(
   accessToken: string,
   payload: { axis: "a" | "b"; label: string },
 ): Promise<OnesEnoughSuggestAxis> {
-  const response = await fetch(adminUrl("suggest-axes/"), {
+  const response = await guestFetch(adminUrl("suggest-axes/"), {
     method: "POST",
     headers: jsonHeaders(accessToken),
     body: JSON.stringify(payload),
@@ -402,7 +397,7 @@ export async function patchOnesEnoughSuggestAxis(
   id: number,
   payload: Partial<{ axis: "a" | "b"; label: string }>,
 ): Promise<OnesEnoughSuggestAxis> {
-  const response = await fetch(adminUrl(`suggest-axes/${id}/`), {
+  const response = await guestFetch(adminUrl(`suggest-axes/${id}/`), {
     method: "PATCH",
     headers: jsonHeaders(accessToken),
     body: JSON.stringify(payload),
@@ -411,7 +406,7 @@ export async function patchOnesEnoughSuggestAxis(
 }
 
 export async function deleteOnesEnoughSuggestAxis(accessToken: string, id: number): Promise<void> {
-  const response = await fetch(adminUrl(`suggest-axes/${id}/`), {
+  const response = await guestFetch(adminUrl(`suggest-axes/${id}/`), {
     method: "DELETE",
     headers: jsonHeaders(accessToken),
   });
@@ -421,7 +416,7 @@ export async function deleteOnesEnoughSuggestAxis(accessToken: string, id: numbe
 export async function fetchOnesEnoughSuggestPair(
   accessToken: string,
 ): Promise<OnesEnoughSuggestPair> {
-  const response = await fetch(adminUrl("suggest-axes/pair/"), {
+  const response = await guestFetch(adminUrl("suggest-axes/pair/"), {
     headers: jsonHeaders(accessToken),
   });
   return expectJson(response, "Failed to load suggest prompt");
@@ -431,7 +426,7 @@ export async function proposeOnesEnoughSecretWordInGame(
   accessToken: string,
   payload: { text: string },
 ): Promise<OnesEnoughSecretWordAdmin> {
-  const response = await fetch(adminUrl("secret-words/propose-in-game/"), {
+  const response = await guestFetch(adminUrl("secret-words/propose-in-game/"), {
     method: "POST",
     headers: jsonHeaders(accessToken),
     body: JSON.stringify(payload),
@@ -451,7 +446,7 @@ export function onesEnoughReviewPatch(approve: boolean): {
 export async function fetchOnesEnoughPendingCount(
   accessToken: string,
 ): Promise<OnesEnoughPendingCount> {
-  const response = await fetch(adminUrl("pending-count/"), {
+  const response = await guestFetch(adminUrl("pending-count/"), {
     headers: jsonHeaders(accessToken),
   });
   return expectJson(response, "Failed to load pending count");
@@ -461,7 +456,7 @@ export async function proposeOnesEnoughSecretWord(
   accessToken: string,
   payload: { text: string },
 ): Promise<OnesEnoughSecretWordAdmin> {
-  const response = await fetch(adminUrl("secret-words/propose/"), {
+  const response = await guestFetch(adminUrl("secret-words/propose/"), {
     method: "POST",
     headers: jsonHeaders(accessToken),
     body: JSON.stringify(payload),

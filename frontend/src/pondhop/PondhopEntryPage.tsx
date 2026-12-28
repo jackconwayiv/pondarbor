@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 
 import { useAppSession } from "../auth/AppSessionContext";
+import { loadGuestDisplayName } from "../guest/guestIdentity";
 import PondButton from "../PondButton";
 import { APP_SHELL_TAB_LIST_PROPS, APP_SHELL_TAB_TRIGGER_PROPS } from "../theme/appShellTabs";
 import { APP_TEXT_SIZES, PANEL_FIELD_PROPS } from "../theme/typography";
@@ -13,6 +14,7 @@ import {
   fetchMyPondhopSessions,
   fetchPondhopSession,
   joinPondhopSession,
+  rejoinPondhopSession,
   listStoredPondhopPlayerCodes,
   loadPlayerToken,
   resumePondhopHost,
@@ -89,15 +91,18 @@ export default function PondhopEntryPage() {
 
   useEffect(() => {
     const raw = sessionUser?.profile?.display_name ?? "";
-    setName(isAuthenticated && raw ? sanitizeDisplayNameInput(raw).trim() : "");
+    if (isAuthenticated && raw) {
+      setName(sanitizeDisplayNameInput(raw).trim());
+      return;
+    }
+    setName(sanitizeDisplayNameInput(loadGuestDisplayName()).trim());
   }, [isAuthenticated, sessionUser?.profile?.display_name]);
 
   useEffect(() => {
-    if (!canHost) return;
     let cancelled = false;
     void (async () => {
       try {
-        const token = await getApiAccessToken();
+        const token = isAuthenticated ? await getApiAccessToken() : null;
         const data = await fetchMyPondhopSessions(token);
         if (!cancelled) setMine(data);
       } catch {
@@ -107,7 +112,7 @@ export default function PondhopEntryPage() {
     return () => {
       cancelled = true;
     };
-  }, [canHost, getApiAccessToken]);
+  }, [getApiAccessToken, isAuthenticated]);
 
   useEffect(() => {
     setGuestCodes(listStoredPondhopPlayerCodes());
@@ -182,6 +187,19 @@ export default function PondhopEntryPage() {
     setError(null);
     try {
       const token = isAuthenticated ? await getApiAccessToken() : null;
+      const rejoined = await rejoinPondhopSession(joinCode, token);
+      if (rejoined) {
+        savePlayerToken(rejoined.session_code, rejoined.player_secret);
+        if (rejoined.host_secret) saveHostToken(rejoined.session_code, rejoined.host_secret);
+        navigate(roomPath(rejoined.session_code, rejoined.status ?? joinPreview?.status ?? "lobby"));
+        return;
+      }
+      if (joinPreview && joinPreview.status !== "lobby") {
+        setError(
+          "That game has already started. New players can't join. If you were already playing, open Continue.",
+        );
+        return;
+      }
       const res = await joinPondhopSession(joinCode, trimmedName, token);
       savePlayerToken(res.session_code, res.player_secret);
       navigate(`/pondhop/lobby/${res.session_code}`);
@@ -312,7 +330,14 @@ export default function PondhopEntryPage() {
                 ) : null}
                 {tab === "join" ? (
                   <PondButton
-                    disabled={busy || joinCode.length !== 4 || (!alreadySeated && !trimmedName)}
+                    disabled={
+                      busy ||
+                      joinCode.length !== 4 ||
+                      (!alreadySeated &&
+                        joinPreview?.status === "lobby" &&
+                        !trimmedName) ||
+                      (!alreadySeated && !joinPreview && !trimmedName)
+                    }
                     loading={busy}
                     onClick={() => void handleJoin()}
                   >

@@ -23,15 +23,17 @@ import {
   auth0LoginWithReturnTo,
 } from "../auth/auth0LoginParams";
 import { useAppSession } from "../auth/AppSessionContext";
+import { loadGuestDisplayName } from "../guest/guestIdentity";
 import {
   clearPlayerToken,
   fetchWhatIfTvState,
   friendlyWhatIfActionMessage,
   joinWhatIfSession,
-  loadPlayerToken,
   postWhatIfAction,
+  rejoinWhatIfSession,
   savePlayerToken,
 } from "./api";
+import { useWhatIfSeatTokens } from "./useWhatIfSeatTokens";
 import { useWhatIfSessionSync } from "./useWhatIfSessionSync";
 import { resolveWhatIfViewerFallbackAvatarUrl } from "./whatifPlayerAvatar";
 import WhatIfEndgameStats from "./WhatIfEndgameStats";
@@ -198,10 +200,7 @@ export default function WhatIfHandPage() {
   >("loading");
   const [confirmSkip, setConfirmSkip] = useState(false);
   const confirmSkipRef = useRef<HTMLButtonElement | null>(null);
-  const storedPlayerToken = useMemo(
-    () => loadPlayerToken(roomCode),
-    [roomCode],
-  );
+  const { playerToken: storedPlayerToken, reclaiming: reclaimingSeat } = useWhatIfSeatTokens(roomCode);
   const [sessionPlayerSecret, setSessionPlayerSecret] = useState<string | null>(
     null,
   );
@@ -223,7 +222,7 @@ export default function WhatIfHandPage() {
 
   useEffect(() => {
     if (!isAuthenticated) {
-      setName("");
+      setName(sanitizeDisplayNameInput(loadGuestDisplayName()));
       return;
     }
     const raw = sessionUser?.profile?.display_name ?? "";
@@ -323,19 +322,25 @@ export default function WhatIfHandPage() {
 
   async function handleJoin() {
     const displayName = sanitizeDisplayNameInput(name.trim());
-    const nameErr = validateWhatIfDisplayName(displayName);
-    if (nameErr) {
-      setError(nameErr);
-      return;
-    }
-    if (nameTakenInRoom) {
-      setError("That name is already taken in this room.");
-      return;
-    }
     setBusy(true);
     setError(null);
     try {
       const token = isAuthenticated ? await getApiAccessToken() : null;
+      const rejoined = await rejoinWhatIfSession(roomCode, token);
+      if (rejoined) {
+        savePlayerToken(roomCode, rejoined.player_secret);
+        setSessionPlayerSecret(rejoined.player_secret);
+        return;
+      }
+      const nameErr = validateWhatIfDisplayName(displayName);
+      if (nameErr) {
+        setError(nameErr);
+        return;
+      }
+      if (nameTakenInRoom) {
+        setError("That name is already taken in this room.");
+        return;
+      }
       const joined = await joinWhatIfSession(roomCode, displayName, token);
       savePlayerToken(roomCode, joined.player_secret);
       setSessionPlayerSecret(joined.player_secret);
@@ -377,6 +382,14 @@ export default function WhatIfHandPage() {
     }
   }
 
+  if (reclaimingSeat && !playerToken) {
+    return (
+      <WhatIfShell withPanel>
+        <Text>Looking for your seat…</Text>
+      </WhatIfShell>
+    );
+  }
+
   if (!playerToken) {
     if (joinBlockedBecauseStarted) {
       return (
@@ -397,13 +410,21 @@ export default function WhatIfHandPage() {
               This game has already started. New players cannot join this room.
             </Text>
             <Text color="gray.700">
-              If you were already playing on this phone, go back to WhatIf and tap
-              Resume game {roomCode}. If you joined on another device, use the same
-              player name only when rejoining is allowed in the lobby.
+              If you were already playing on this device, return to your seat.
             </Text>
             <PondButton
               type="button"
               colorPalette="teal"
+              size="md"
+              alignSelf="flex-start"
+              loading={busy}
+              onClick={() => void handleJoin()}
+            >
+              Back to my seat
+            </PondButton>
+            <PondButton
+              type="button"
+              variant="outline"
               size="md"
               alignSelf="flex-start"
               onClick={() => navigate("/whatif")}

@@ -81,6 +81,13 @@ class BlinkTwicePlayer(models.Model):
         on_delete=models.SET_NULL,
         related_name="blinktwice_players",
     )
+    guest = models.ForeignKey(
+        "guests.GuestIdentity",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="blinktwice_players",
+    )
     display_name = models.CharField(max_length=80)
     avatar_emoji = models.CharField(max_length=10)
     score = models.IntegerField(default=0)
@@ -100,6 +107,11 @@ class BlinkTwicePlayer(models.Model):
                 fields=["session", "user"],
                 condition=Q(user__isnull=False),
                 name="uniq_blinktwice_session_user_seat",
+            ),
+            models.UniqueConstraint(
+                fields=["session", "guest"],
+                condition=Q(guest__isnull=False),
+                name="uniq_blinktwice_session_guest_seat",
             ),
         ]
 

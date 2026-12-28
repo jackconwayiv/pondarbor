@@ -566,6 +566,9 @@ def bootstrap_session(request):
         user.save(update_fields=["last_login"])
         session_data = MeSerializer(serialize_me(user)).data
         inbox_data = inbox_bootstrap_payload(request)
+        from guests.identity import claim_guest_seats_for_user, resolve_guest
+
+        claim_guest_seats_for_user(resolve_guest(request), user)
         return Response({"session": session_data, "inbox": inbox_data})
     except Exception:
         logger.exception(

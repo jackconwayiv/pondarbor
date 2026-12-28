@@ -479,8 +479,8 @@ class WhatIfApiTests(TestCase):
             {"display_name": "PatTwo"},
             format="json",
         )
-        self.assertEqual(second.status_code, 400)
-        self.assertIn("already have a seat", second.json().get("detail", "").lower())
+        self.assertEqual(second.status_code, 200, second.content)
+        self.assertEqual(second.json()["player_secret"], first.json()["player_secret"])
         self.assertEqual(
             WhatIfPlayer.objects.filter(session__short_code=code, user_id=user.id).count(),
             1,
@@ -2379,7 +2379,7 @@ class WhatIfQueryBudgetTests(WhatIfApiTests):
 
     def test_join_query_budget(self):
         code, _host, _user = self._create_session()
-        with self.assertNumQueries(10):
+        with self.assertNumQueries(13):
             self._join(code, "Alex")
 
     def test_vote_action_query_budget(self):

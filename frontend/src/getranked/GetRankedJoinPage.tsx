@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 
 import { useAppSession } from "../auth/AppSessionContext";
+import { loadGuestDisplayName } from "../guest/guestIdentity";
 import { auth0LoginWithReturnTo } from "../auth/auth0LoginParams";
 import PondButton from "../PondButton";
 import { APP_TEXT_SIZES, PANEL_FIELD_PROPS } from "../theme/typography";
@@ -51,30 +52,26 @@ export default function GetRankedJoinPage() {
     let cancelled = false;
     void (async () => {
       try {
-        if (isAuthenticated) {
-          try {
-            const token = await getApiAccessToken();
-            const rejoined = await rejoinGetRankedSession(roomCode, token);
-            if (cancelled) return;
-            if (rejoined) {
-              savePlayerToken(rejoined.session_code, rejoined.player_secret);
-              if (rejoined.host_secret) saveHostToken(rejoined.session_code, rejoined.host_secret);
-              const status = rejoined.status ?? "lobby";
-              navigate(roomPath(rejoined.session_code, status), { replace: true });
-              return;
-            }
-          } catch {
-            /* fall through to the public join flow */
+        try {
+          const token = isAuthenticated ? await getApiAccessToken() : null;
+          const rejoined = await rejoinGetRankedSession(roomCode, token);
+          if (cancelled) return;
+          if (rejoined) {
+            savePlayerToken(rejoined.session_code, rejoined.player_secret);
+            if (rejoined.host_secret) saveHostToken(rejoined.session_code, rejoined.host_secret);
+            const status = rejoined.status ?? "lobby";
+            navigate(roomPath(rejoined.session_code, status), { replace: true });
+            return;
           }
+        } catch {
+          /* fall through to the public join flow */
         }
         const next = await fetchGetRankedSession(roomCode);
         if (cancelled || !next) return;
         setSession(next);
         if (next.status !== "lobby") {
           setError(
-            isAuthenticated
-              ? "This game has already started. New players cannot join. If you were already playing, go back to Get Ranked! and tap Resume."
-              : "This game has already started. New players cannot join. If you were already playing, sign in with the same account, or go back to Get Ranked! and tap Resume.",
+            "This game has already started. New players cannot join. If you were already playing, go back to Get Ranked! and tap Resume.",
           );
           return;
         }
@@ -106,6 +103,7 @@ export default function GetRankedJoinPage() {
         }
         setNeedsName(true);
         if (profileName) setName(profileName);
+        else setName(sanitizeDisplayNameInput(loadGuestDisplayName()));
       } catch (e) {
         if (!cancelled) {
           setError(

@@ -60,8 +60,7 @@ export function useWhatIfResumeTargets(): {
   loading: boolean;
 } {
   const location = useLocation();
-  const { isAuthenticated, getApiAccessToken, sessionUser } = useAppSession();
-  const isApprovedUser = !!sessionUser?.user?.is_approved;
+  const { isAuthenticated, getApiAccessToken } = useAppSession();
   const insideRoom = isInsideWhatIfRoomRoute(location.pathname);
 
   const [targets, setTargets] = useState<WhatIfResumeTarget[]>([]);
@@ -85,15 +84,13 @@ export function useWhatIfResumeTargets(): {
         if (secret) mergeCandidate(map, code, secret);
       }
 
-      if (isAuthenticated && isApprovedUser) {
-        try {
-          const token = await getApiAccessToken();
-          const mine = await fetchMyWhatIfSessions(token);
-          if (cancelled) return;
-          seedFromMineRows(map, mine.in_progress);
-        } catch {
-          /* keep storage-only candidates */
-        }
+      try {
+        const token = isAuthenticated ? await getApiAccessToken() : null;
+        const mine = await fetchMyWhatIfSessions(token);
+        if (cancelled) return;
+        seedFromMineRows(map, mine.in_progress);
+      } catch {
+        /* keep storage-only candidates */
       }
 
       const validated: WhatIfResumeTarget[] = [];
@@ -129,7 +126,6 @@ export function useWhatIfResumeTargets(): {
   }, [
     insideRoom,
     isAuthenticated,
-    isApprovedUser,
     getApiAccessToken,
     location.pathname,
   ]);

@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link as RouterLink, useNavigate, useSearchParams } from "react-router";
 
 import { useAppSession } from "../auth/AppSessionContext";
+import { loadGuestDisplayName } from "../guest/guestIdentity";
 import PondButton from "../PondButton";
 import { APP_SHELL_TAB_LIST_PROPS, APP_SHELL_TAB_TRIGGER_PROPS } from "../theme/appShellTabs";
 import {
@@ -112,15 +113,18 @@ export default function BlinkTwiceEntryPage() {
 
   useEffect(() => {
     const raw = sessionUser?.profile?.display_name ?? "";
-    setName(isAuthenticated && raw ? sanitizeDisplayNameInput(raw).trim() : "");
+    if (isAuthenticated && raw) {
+      setName(sanitizeDisplayNameInput(raw).trim());
+      return;
+    }
+    setName(sanitizeDisplayNameInput(loadGuestDisplayName()).trim());
   }, [isAuthenticated, sessionUser?.profile?.display_name]);
 
   useEffect(() => {
-    if (!isAuthenticated || !canHost) return;
     let cancelled = false;
     void (async () => {
       try {
-        const token = await getApiAccessToken();
+        const token = isAuthenticated ? await getApiAccessToken() : null;
         const data = await fetchMyBlinkTwiceSessions(token);
         if (!cancelled) setMine(data);
       } catch (e) {
@@ -130,9 +134,9 @@ export default function BlinkTwiceEntryPage() {
     return () => {
       cancelled = true;
     };
-  }, [canHost, getApiAccessToken, isAuthenticated]);
+  }, [getApiAccessToken, isAuthenticated]);
 
-  // Guests (or seats not linked to an account) resume from tokens kept in this tab.
+  // Guests resume from this browser's guest identity and any stored seat tokens.
   useEffect(() => {
     const codes = listStoredBlinkTwicePlayerCodes();
     if (codes.length === 0) return;
@@ -262,18 +266,16 @@ export default function BlinkTwiceEntryPage() {
     setError(null);
     try {
       const token = isAuthenticated ? await getApiAccessToken() : null;
-      if (token) {
-        const rejoined = await rejoinBlinkTwiceSession(joinCode, token);
-        if (rejoined) {
-          savePlayerToken(rejoined.session_code, rejoined.player_secret);
-          if (rejoined.host_secret) saveHostToken(rejoined.session_code, rejoined.host_secret);
-          navigate(roomPath(rejoined.session_code, rejoined.status ?? joinPreview?.status ?? "lobby"));
-          return;
-        }
+      const rejoined = await rejoinBlinkTwiceSession(joinCode, token);
+      if (rejoined) {
+        savePlayerToken(rejoined.session_code, rejoined.player_secret);
+        if (rejoined.host_secret) saveHostToken(rejoined.session_code, rejoined.host_secret);
+        navigate(roomPath(rejoined.session_code, rejoined.status ?? joinPreview?.status ?? "lobby"));
+        return;
       }
       if (joinStarted) {
         setError(
-          "That game has already started. New players can't join. If you were already playing, sign in with the same account or tap Resume above.",
+          "That game has already started. New players can't join. If you were already playing, tap Resume above.",
         );
         return;
       }
@@ -502,7 +504,7 @@ export default function BlinkTwiceEntryPage() {
                     onChange={(e) => setJoinCode(sanitizeRoomCodeInput(e.target.value))}
                   />
                 </Stack>
-                {alreadySeated ? null : nameField}
+                {alreadySeated || joinStarted ? null : nameField}
                 {joinNotFound ? (
                   <BlinkTwiceError message="Room code not found. Double-check it with the host." />
                 ) : null}
@@ -528,11 +530,11 @@ export default function BlinkTwiceEntryPage() {
                   disabled={
                     joinCode.length !== 4 ||
                     joinNotFound ||
-                    (!alreadySeated && (!trimmedName || nameTaken || joinStarted || joinFull))
+                    (!alreadySeated && !joinStarted && (!trimmedName || nameTaken || joinFull))
                   }
                   onClick={() => void handleJoin()}
                 >
-                  {alreadySeated ? "Back to my seat" : "Join game"}
+                  {alreadySeated || joinStarted ? "Back to my seat" : "Join game"}
                 </PondButton>
               </Stack>
             </Tabs.Content>

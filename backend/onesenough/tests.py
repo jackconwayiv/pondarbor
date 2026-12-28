@@ -58,9 +58,28 @@ class ConsumerPresenceTests(TransactionTestCase):
         app = URLRouter(websocket_urlpatterns)
 
         async def run():
-            anon = WebsocketCommunicator(app, "/api/v1/onesenough/ws/session/WSWS/")
-            connected, _ = await anon.connect()
+            missing = WebsocketCommunicator(app, "/api/v1/onesenough/ws/session/NONE/")
+            connected, _ = await missing.connect()
             self.assertFalse(connected)
+
+            spectator = WebsocketCommunicator(app, "/api/v1/onesenough/ws/session/WSWS/")
+            connected, _ = await spectator.connect()
+            self.assertTrue(connected)
+            hello = await spectator.receive_json_from()
+            self.assertEqual(hello["type"], "connected")
+            tv_count = await database_sync_to_async(
+                lambda: OnesEnoughSession.objects.get(id=session.id).tv_connection_count
+            )()
+            self.assertEqual(tv_count, 1)
+            seat_count = await database_sync_to_async(
+                lambda: OnesEnoughPlayer.objects.get(id=player.id).connection_count
+            )()
+            self.assertEqual(seat_count, 0)
+            await spectator.disconnect()
+            tv_count = await database_sync_to_async(
+                lambda: OnesEnoughSession.objects.get(id=session.id).tv_connection_count
+            )()
+            self.assertEqual(tv_count, 0)
 
             comm = WebsocketCommunicator(
                 app, f"/api/v1/onesenough/ws/session/WSWS/?player_token={player.player_secret}"
@@ -247,7 +266,12 @@ class RoundCountTests(OnesEnoughGameTestBase):
         lobby = self.client.get(f"/api/v1/onesenough/sessions/{self.code}/").json()
         self.assertEqual(lobby["round_count"], 0)
         self.assertIsNone(lobby["state"]["projected_round_count"])
-        self.assertEqual(self._action({"type": "start_game"}).status_code, 403)
+        denied = APIClient().post(
+            f"/api/v1/onesenough/sessions/{self.code}/action/",
+            {"type": "start_game"},
+            format="json",
+        )
+        self.assertEqual(denied.status_code, 403)
         res = self._action({"type": "start_game"}, host=True)
         self.assertEqual(res.status_code, 400)
         self.assertEqual(self._session().status, Status.LOBBY)
@@ -776,12 +800,12 @@ class PresenceTests(OnesEnoughGameTestBase):
             host=True,
         )
         self.assertEqual(res.status_code, 400)
-        self.assertEqual(
-            self._action(
-                {"type": "set_player_paused", "target_player_id": target, "paused": False}
-            ).status_code,
-            403,
+        denied = APIClient().post(
+            f"/api/v1/onesenough/sessions/{self.code}/action/",
+            {"type": "set_player_paused", "target_player_id": target, "paused": False},
+            format="json",
         )
+        self.assertEqual(denied.status_code, 403)
 
 
 class DealTests(OnesEnoughGameTestBase):
@@ -1305,3 +1329,110 @@ class InGameProposalTests(TestCase):
         )
         self.assertIn(res.status_code, (401, 403))
         self.assertFalse(OnesEnoughSecretWord.objects.exists())
+
+
+class TvHostAndRejoinTests(OnesEnoughGameTestBase):
+    def test_tv_create_does_not_seat_the_owner(self):
+        res = self.client.post("/api/v1/onesenough/sessions/", {"tv_hosted": True}, format="json")
+        self.assertEqual(res.status_code, 201, res.content)
+        data = res.json()
+        self.assertIsNone(data["player"])
+        self.assertIsNone(data["player_secret"])
+        self.assertTrue(data["tv_hosted"])
+        self.code = data["short_code"]
+        self.host_secret = data["host_secret"]
+        self.assertEqual(OnesEnoughPlayer.objects.filter(session__short_code=self.code).count(), 0)
+        public = self.client.get(f"/api/v1/onesenough/sessions/{self.code}/").json()
+        self.assertEqual(public["players"], [])
+        self.assertTrue(public["tv_hosted"])
+        self.assertNotIn("secret_word", public["state"])
+        self.assertEqual(public["state"]["remaining_clues"], [])
+
+    def test_owner_joins_tv_room_and_can_start_without_host_token(self):
+        created = self.client.post(
+            "/api/v1/onesenough/sessions/", {"tv_hosted": True}, format="json"
+        ).json()
+        self.code = created["short_code"]
+        joined = self.client.post(
+            f"/api/v1/onesenough/sessions/{self.code}/join/",
+            {"display_name": "Host"},
+            format="json",
+        )
+        self.assertEqual(joined.status_code, 201, joined.content)
+        self.assertEqual(joined.json()["host_secret"], created["host_secret"])
+        self.host_player_id = joined.json()["player"]["id"]
+        self.tokens[self.host_player_id] = joined.json()["player_secret"]
+        self.assertTrue(joined.json()["player"]["is_host"])
+        for i in range(2):
+            guest = APIClient().post(
+                f"/api/v1/onesenough/sessions/{self.code}/join/",
+                {"display_name": f"Guest {i}"},
+                format="json",
+            )
+            self.assertEqual(guest.status_code, 201, guest.content)
+            self.tokens[guest.json()["player"]["id"]] = guest.json()["player_secret"]
+        self._connect_all()
+        started = self.client.post(
+            f"/api/v1/onesenough/sessions/{self.code}/action/",
+            {"type": "start_game"},
+            format="json",
+        )
+        self.assertEqual(started.status_code, 200, started.content)
+        self.assertEqual(started.json()["status"], Status.CLUE_WRITING)
+
+    def test_public_state_hides_secret_and_shows_surviving_clues_only_while_guessing(self):
+        self._create_room(guests=3)
+        self._start()
+        secret = self._state()["secret_word_text"]
+        public = self.client.get(f"/api/v1/onesenough/sessions/{self.code}/").json()
+        self.assertNotIn(secret, json.dumps(public))
+        self.assertEqual(public["state"]["remaining_clues"], [])
+
+        givers = self._givers()
+        self._ok({"type": "submit_clue", "text": "Rock"}, player_id=givers[0])
+        self._ok({"type": "submit_clue", "text": "ROCK"}, player_id=givers[1])
+        self._ok({"type": "submit_clue", "text": "911"}, player_id=givers[2])
+        self.assertEqual(self._session().status, Status.COMPARING)
+        public = json.dumps(self.client.get(f"/api/v1/onesenough/sessions/{self.code}/").json())
+        self.assertNotIn(secret, public)
+        self.assertNotIn("911", public)
+        self.assertNotIn("Rock", public)
+
+        self._confirm_all()
+        self.assertEqual(self._session().status, Status.GUESSING)
+        public = self.client.get(f"/api/v1/onesenough/sessions/{self.code}/").json()
+        self.assertNotIn(secret, json.dumps(public))
+        remaining = public["state"]["remaining_clues"]
+        self.assertEqual([c["text"] for c in remaining], ["911"])
+        self.assertNotIn("player_id", remaining[0])
+        self.assertNotIn("cancelled", remaining[0])
+
+        for pid in givers[:2]:
+            self._ok({"type": "vote_guess", "vote": "yes"}, player_id=pid)
+        self.assertEqual(self._session().status, Status.ROUND_RESULT)
+        public = self.client.get(f"/api/v1/onesenough/sessions/{self.code}/").json()
+        self.assertEqual(public["state"]["remaining_clues"], [])
+        self.assertEqual(public["state"]["last_round"]["secret_word"], secret)
+
+    def test_signed_in_player_can_rejoin_after_start(self):
+        self._create_room(guests=2, guest_accounts=True)
+        self._start()
+        guest = self.guest_users[0]
+        guest_client = APIClient()
+        guest_client.force_authenticate(guest)
+        seat = OnesEnoughPlayer.objects.get(session__short_code=self.code, user_id=guest.id)
+        rejoined = guest_client.post(f"/api/v1/onesenough/sessions/{self.code}/rejoin/", format="json")
+        self.assertEqual(rejoined.status_code, 200, rejoined.content)
+        self.assertEqual(rejoined.json()["player_secret"], str(seat.player_secret))
+        self.assertEqual(rejoined.json()["player"]["id"], seat.id)
+        self.assertNotIn("host_secret", rejoined.json())
+        owner = self.client.post(f"/api/v1/onesenough/sessions/{self.code}/rejoin/", format="json")
+        self.assertEqual(owner.status_code, 200, owner.content)
+        self.assertEqual(owner.json()["player_secret"], self.tokens[self.host_player_id])
+        self.assertEqual(owner.json()["host_secret"], self.host_secret)
+        stranger = APIClient()
+        stranger.force_authenticate(_approved_user("stranger@example.com"))
+        denied = stranger.post(f"/api/v1/onesenough/sessions/{self.code}/rejoin/", format="json")
+        self.assertEqual(denied.status_code, 404, denied.content)
+        anonymous = APIClient().post(f"/api/v1/onesenough/sessions/{self.code}/rejoin/", format="json")
+        self.assertIn(anonymous.status_code, (401, 403), anonymous.content)

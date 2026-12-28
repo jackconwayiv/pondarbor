@@ -9,7 +9,7 @@ import {
   Switch,
   Text,
 } from "@chakra-ui/react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate, useParams } from "react-router";
 
 import { useAppSession } from "../auth/AppSessionContext";
@@ -19,8 +19,6 @@ import {
   OnesEnoughRoomNotFoundError,
   OnesEnoughSeatNotFoundError,
   clearPlayerToken,
-  loadHostToken,
-  loadPlayerToken,
   postOnesEnoughAction,
 } from "./api";
 import {
@@ -41,6 +39,7 @@ import {
   sanitizeClueInput,
 } from "./onesenoughUi";
 import type { OnesEnoughAction, OnesEnoughSessionState } from "./types";
+import { useOnesEnoughSeatTokens } from "./useOnesEnoughSeatTokens";
 import { useOnesEnoughSessionSync } from "./useOnesEnoughSessionSync";
 
 function playerName(
@@ -55,8 +54,7 @@ export default function OnesEnoughPlayPage() {
   const navigate = useNavigate();
   const { code = "" } = useParams();
   const roomCode = code.toUpperCase();
-  const playerToken = useMemo(() => loadPlayerToken(roomCode), [roomCode]);
-  const hostToken = useMemo(() => loadHostToken(roomCode), [roomCode]);
+  const { playerToken, hostToken, reclaiming } = useOnesEnoughSeatTokens(roomCode);
   const [session, setSession] = useState<OnesEnoughSessionState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [fatal, setFatal] = useState<string | null>(null);
@@ -112,6 +110,16 @@ export default function OnesEnoughPlayPage() {
     }
   }
 
+  if (reclaiming) {
+    return (
+      <OnesEnoughShell>
+        <OnesEnoughCard>
+          <Text fontSize={APP_TEXT_SIZES.body}>Looking for your seat…</Text>
+        </OnesEnoughCard>
+      </OnesEnoughShell>
+    );
+  }
+
   if (!playerToken || fatal) {
     return (
       <OnesEnoughShell>
@@ -119,7 +127,8 @@ export default function OnesEnoughPlayPage() {
           <Stack gap="2">
             <Heading size="md">Room {roomCode}</Heading>
             <Text fontSize={APP_TEXT_SIZES.body}>
-              {fatal ?? "No seat on this device. Rejoin from the One's Enough page."}
+              {fatal ??
+                "No seat on this device. If you were already playing, sign in with the same account, or go back to One's Enough and tap Resume."}
             </Text>
             <PondButton alignSelf="flex-start" onClick={() => navigate("/onesenough")}>
               Back

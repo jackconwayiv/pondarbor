@@ -115,7 +115,7 @@ export function listStoredOnesEnoughPlayerCodes(): string[] {
 
 export async function createOnesEnoughSession(
   accessToken: string,
-  payload: { display_name?: string } = {},
+  payload: { display_name?: string; tv_hosted?: boolean } = {},
 ): Promise<OnesEnoughCreateResponse> {
   const response = await fetch(`${apiBase()}/api/v1/onesenough/sessions/`, {
     method: "POST",
@@ -159,6 +159,20 @@ export async function resumeOnesEnoughHost(
     credentials: "omit",
   });
   return expectJson(response, "Failed to resume this room");
+}
+
+export async function rejoinOnesEnoughSession(
+  code: string,
+  accessToken: string,
+): Promise<OnesEnoughJoinResponse | null> {
+  const response = await fetch(sessionUrl(code, "rejoin/"), {
+    method: "POST",
+    headers: jsonHeaders(accessToken),
+    credentials: "omit",
+  });
+  if (response.status === 404) return null;
+  if (response.status === 401 || response.status === 403) return null;
+  return expectJson(response, "Failed to rejoin this game");
 }
 
 export async function joinOnesEnoughSession(

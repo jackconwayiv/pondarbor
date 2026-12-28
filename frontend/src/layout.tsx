@@ -509,6 +509,7 @@ export default function AppLayout() {
     location.pathname.startsWith("/getranked/play/") ||
     location.pathname.startsWith("/getranked/lobby/") ||
     location.pathname.startsWith("/getranked/tv/");
+  const isOnesEnoughTvRoute = location.pathname.startsWith("/onesenough/tv/");
   const isQueriesTableRoute =
     location.pathname.startsWith("/queries/play/") ||
     location.pathname.startsWith("/queries/lobby/");
@@ -1014,6 +1015,7 @@ export default function AppLayout() {
               isEstatesPlayRoute ||
               isBlinkTwiceTableRoute ||
               isGetRankedTableRoute ||
+              isOnesEnoughTvRoute ||
               isQueriesTableRoute ||
               isPondhopTableRoute ||
               isClickerPlayRoute ||
@@ -1043,6 +1045,7 @@ export default function AppLayout() {
           isEstatesPlayRoute ||
           isBlinkTwiceTableRoute ||
           isGetRankedTableRoute ||
+          isOnesEnoughTvRoute ||
           isQueriesTableRoute ||
           isPondhopTableRoute ||
           isScorenadoGameRoute ||
@@ -1068,6 +1071,7 @@ export default function AppLayout() {
             isWhatIfPlayOrHandRoute ||
             isBlinkTwiceTableRoute ||
             isGetRankedTableRoute ||
+            isOnesEnoughTvRoute ||
             isQueriesTableRoute ||
             isPondhopTableRoute ||
             hideSquallsBreadcrumbs

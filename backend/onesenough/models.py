@@ -28,7 +28,7 @@ class OnesEnoughSession(models.Model):
     short_code = models.CharField(max_length=4, unique=True, db_index=True)
     # Returned once at creation (and via resume-host for the owner); gates start and pausing seats.
     host_secret = models.UUIDField(default=uuid.uuid4, editable=False, unique=True)
-    # The creator also holds a player seat (see state["host_player_id"]).
+    # The creator also holds a player seat (see state["host_player_id"]), unless the room is TV-hosted.
     owner = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         null=True,
@@ -44,6 +44,10 @@ class OnesEnoughSession(models.Model):
     current_round = models.PositiveIntegerField(default=0)
     # True when started with exactly 2 seats (no comparing phase; excluded from achievements).
     is_exhibition = models.BooleanField(default=False)
+    # TV create opens a spectator display and does not seat the owner.
+    tv_hosted = models.BooleanField(default=False)
+    # Open spectator WebSockets. Not a player seat.
+    tv_connection_count = models.PositiveIntegerField(default=0)
     ended_reason = models.CharField(max_length=40, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

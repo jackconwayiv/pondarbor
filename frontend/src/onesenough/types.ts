@@ -138,6 +138,9 @@ export type OnesEnoughGameState = {
   clue_count: number;
   guess_yes: number;
   guess_no: number;
+  remaining_clues?: OnesEnoughClueText[];
+  tv_hosted?: boolean;
+  tv_connected?: boolean;
   vote_lock_threshold: number;
   word_skip_votes: number;
   word_skip_threshold: number;
@@ -168,6 +171,8 @@ export type OnesEnoughSessionState = {
   standard_min_players?: number;
   max_players: number;
   is_exhibition?: boolean;
+  tv_hosted?: boolean;
+  tv_connected?: boolean;
   players: OnesEnoughPlayer[];
   state: OnesEnoughGameState;
   created_at: string;
@@ -176,8 +181,9 @@ export type OnesEnoughSessionState = {
 
 export type OnesEnoughCreateResponse = OnesEnoughSessionState & {
   host_secret: string;
-  player_secret: string;
-  player: OnesEnoughPlayer;
+  player_secret: string | null;
+  player: OnesEnoughPlayer | null;
+  tv_hosted?: boolean;
 };
 
 export type OnesEnoughJoinResponse = {
@@ -185,6 +191,8 @@ export type OnesEnoughJoinResponse = {
   player_secret: string;
   session_code: string;
   state_version: number;
+  host_secret?: string;
+  status?: OnesEnoughStatus;
 };
 
 export type OnesEnoughResumeHostResponse = {
@@ -192,6 +200,7 @@ export type OnesEnoughResumeHostResponse = {
   host_secret: string;
   player_secret: string | null;
   status: OnesEnoughStatus;
+  tv_hosted?: boolean;
 };
 
 export type OnesEnoughMySessionRow = {
@@ -204,6 +213,8 @@ export type OnesEnoughMySessionRow = {
   is_owner: boolean;
   player_names: string[];
   player_secret: string | null;
+  tv_hosted?: boolean;
+  tv_connected?: boolean;
 };
 
 export type OnesEnoughMySessionsResponse = {

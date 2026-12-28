@@ -4,6 +4,12 @@ export function sanitizeDisplayNameInput(raw: string): string {
   return raw.replace(/[^A-Za-z0-9 ]/g, "").slice(0, 12);
 }
 
+/** A profile name that can become a seat without editing. */
+export function usableSeatName(raw: string): string | null {
+  const trimmed = raw.trim();
+  return /^[A-Za-z0-9 ]{1,12}$/.test(trimmed) ? trimmed : null;
+}
+
 export function sanitizeRoomCodeInput(raw: string): string {
   return raw.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 4);
 }

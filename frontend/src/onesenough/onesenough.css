@@ -1468,6 +1468,10 @@
   }
 }
 
+.onesenough-court--tv .onesenough-title {
+  font-size: clamp(1.4rem, 3.4vw, 2.6rem);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .onesenough-court button.chakra-button:active:not(:disabled) {
     transform: none;

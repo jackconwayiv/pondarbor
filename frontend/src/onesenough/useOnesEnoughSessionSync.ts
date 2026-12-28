@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, type MutableRefObject } from "react";
 
-import { fetchOnesEnoughHand } from "./api";
+import { fetchOnesEnoughHand, fetchOnesEnoughSession } from "./api";
 import { onesenoughSessionWsUrl } from "./onesenoughWs";
 import { connectOnesEnoughWebSocket } from "./onesenoughWsClient";
 import type { OnesEnoughSessionState } from "./types";
@@ -12,6 +12,7 @@ function useSinceParam(): boolean {
 export type UseOnesEnoughSessionSyncOptions = {
   roomCode: string;
   playerToken: string | null;
+  mode?: "hand" | "tv";
   enabled?: boolean;
   onState: (state: OnesEnoughSessionState) => void;
   onError?: (error: unknown) => void;
@@ -25,6 +26,7 @@ export function useOnesEnoughSessionSync(options: UseOnesEnoughSessionSyncOption
   const {
     roomCode,
     playerToken,
+    mode = "hand",
     enabled = true,
     onState,
     onError,
@@ -43,13 +45,13 @@ export function useOnesEnoughSessionSync(options: UseOnesEnoughSessionSyncOption
   onConnectionChangeRef.current = onConnectionChange;
 
   const doRefetch = useCallback(async () => {
-    if (!playerToken) return;
+    if (mode === "hand" && !playerToken) return;
     try {
-      const next = await fetchOnesEnoughHand(
-        roomCode,
-        playerToken,
-        useSince ? lastVersionRef.current : undefined,
-      );
+      const since = useSince ? lastVersionRef.current : undefined;
+      const next =
+        mode === "tv"
+          ? await fetchOnesEnoughSession(roomCode, since)
+          : await fetchOnesEnoughHand(roomCode, playerToken as string, since);
       if (!next) return;
       const skipAt = skipRefetchAtVersionRef?.current ?? 0;
       if (next.state_version <= lastVersionRef.current) return;
@@ -59,19 +61,20 @@ export function useOnesEnoughSessionSync(options: UseOnesEnoughSessionSyncOption
     } catch (e) {
       onErrorRef.current?.(e);
     }
-  }, [playerToken, roomCode, skipRefetchAtVersionRef, useSince]);
+  }, [mode, playerToken, roomCode, skipRefetchAtVersionRef, useSince]);
 
   useEffect(() => {
     lastVersionRef.current = 0;
-  }, [roomCode, playerToken]);
+  }, [roomCode, playerToken, mode]);
 
   useEffect(() => {
-    if (!enabled || roomCode.length !== 4 || !playerToken) return;
+    if (!enabled || roomCode.length !== 4) return;
+    if (mode === "hand" && !playerToken) return;
 
     void doRefetch();
 
     const disconnect = connectOnesEnoughWebSocket({
-      getUrl: async () => onesenoughSessionWsUrl(roomCode, playerToken),
+      getUrl: async () => onesenoughSessionWsUrl(roomCode, mode === "tv" ? null : playerToken),
       onOpen: () => onConnectionChangeRef.current?.(true),
       onClose: () => onConnectionChangeRef.current?.(false),
       onMessage: (msg) => {
@@ -95,7 +98,7 @@ export function useOnesEnoughSessionSync(options: UseOnesEnoughSessionSyncOption
       disconnect();
       onConnectionChangeRef.current?.(false);
     };
-  }, [doRefetch, enabled, playerToken, roomCode, skipRefetchAtVersionRef]);
+  }, [doRefetch, enabled, mode, playerToken, roomCode, skipRefetchAtVersionRef]);
 
   return { refetch: doRefetch };
 }

@@ -134,7 +134,18 @@ def _player_from_request(players: list[OnesEnoughPlayer], request) -> OnesEnough
     return _find_player_by_token(players, request.headers.get(PLAYER_TOKEN_HEADER, ""))
 
 
+def _owner_ok(session: OnesEnoughSession, request) -> bool:
+    user = getattr(request, "user", None)
+    return bool(
+        session.owner_id
+        and getattr(user, "is_authenticated", False)
+        and int(user.id) == int(session.owner_id)
+    )
+
+
 def _host_ok(session: OnesEnoughSession, request) -> bool:
+    if _owner_ok(session, request):
+        return True
     hdr = request.headers.get(HOST_TOKEN_HEADER, "").strip()
     return bool(hdr) and hdr == str(session.host_secret)
 
@@ -211,14 +222,15 @@ def health(request):
 @api_view(["POST"])
 @permission_classes([IsAuthenticated, IsApprovedUser])
 def create_session(request):
-    """Create a room; the creator also takes the first seat. host_secret/player_secret returned once."""
+    """Create a room. The creator takes the first seat unless the room is TV-hosted."""
     from users.models import Profile
 
     serializer = CreateSessionSerializer(data=request.data)
     serializer.is_valid(raise_exception=True)
     data = serializer.validated_data
+    tv_hosted = bool(data.get("tv_hosted"))
     display_name = data.get("display_name") or ""
-    if not display_name:
+    if not tv_hosted and not display_name:
         profile = Profile.objects.filter(user_id=request.user.id).first()
         raw = (getattr(profile, "display_name", "") or "") or (request.user.first_name or "")
         display_name = display_name_from_profile(raw)
@@ -228,22 +240,29 @@ def create_session(request):
             short_code=_generate_short_code(),
             status=Status.LOBBY,
             owner=request.user,
+            tv_hosted=tv_hosted,
         )
-        player = OnesEnoughPlayer.objects.create(
-            session=session,
-            user=request.user,
-            display_name=display_name,
-            avatar_emoji=_pick_avatar_emoji([]),
-            seat_order=0,
-        )
-        session.state = {"host_player_id": player.id}
+        player = None
+        if not tv_hosted:
+            player = OnesEnoughPlayer.objects.create(
+                session=session,
+                user=request.user,
+                display_name=display_name,
+                avatar_emoji=_pick_avatar_emoji([]),
+                seat_order=0,
+            )
+        session.state = {
+            "host_player_id": player.id if player is not None else None,
+            "tv_hosted": tv_hosted,
+        }
         session.save(update_fields=["state", "updated_at"])
 
-    players = [player]
+    players = [player] if player is not None else []
     body = _session_payload(session, players, player)
     body["host_secret"] = str(session.host_secret)
-    body["player_secret"] = str(player.player_secret)
-    body["player"] = _player_payload(session, player)
+    body["player_secret"] = str(player.player_secret) if player is not None else None
+    body["player"] = _player_payload(session, player) if player is not None else None
+    body["tv_hosted"] = tv_hosted
     return Response(body, status=status.HTTP_201_CREATED)
 
 
@@ -263,6 +282,7 @@ def resume_host_session(request, code: str):
             "host_secret": str(session.host_secret),
             "player_secret": str(seat.player_secret) if seat else None,
             "status": session.status,
+            "tv_hosted": bool(session.tv_hosted),
         }
     )
 
@@ -290,6 +310,8 @@ def _serialize_my_session_row(session: OnesEnoughSession, user_id: int) -> dict:
         "player_names": [p.display_name for p in players],
         "result": result_payload,
         "player_secret": str(mine.player_secret) if mine else None,
+        "tv_hosted": bool(session.tv_hosted),
+        "tv_connected": int(session.tv_connection_count or 0) > 0,
     }
 
 
@@ -328,6 +350,26 @@ def my_lifetime_stats(request):
 
 
 @api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def rejoin_session(request, code: str):
+    """Return the signed-in player's existing seat after a disconnect or lost tab token."""
+    session = _load_session(code)
+    seat = OnesEnoughPlayer.objects.filter(session_id=session.id, user_id=request.user.id).first()
+    if seat is None:
+        return _bad("You do not have a seat in this room.", status.HTTP_404_NOT_FOUND)
+    body = {
+        "player": _player_payload(session, seat),
+        "player_secret": str(seat.player_secret),
+        "session_code": session.short_code,
+        "status": session.status,
+        "state_version": session.state_version,
+    }
+    if session.owner_id == request.user.id:
+        body["host_secret"] = str(session.host_secret)
+    return Response(body)
+
+
+@api_view(["POST"])
 @permission_classes([AllowAny])
 def join_session(request, code: str):
     serializer = JoinSessionSerializer(data=request.data)
@@ -356,19 +398,26 @@ def join_session(request, code: str):
             )
         except IntegrityError:
             return _bad("You already have a seat in this room.")
-        session.state_version = F("state_version") + 1
-        session.save(update_fields=["state_version", "updated_at"])
+        state = dict(session.state or {})
+        if user is not None and session.owner_id == user.id and not state.get("host_player_id"):
+            state["host_player_id"] = player.id
+            session.state = state
+            session.state_version = F("state_version") + 1
+            session.save(update_fields=["state", "state_version", "updated_at"])
+        else:
+            session.state_version = F("state_version") + 1
+            session.save(update_fields=["state_version", "updated_at"])
         session.refresh_from_db()
     notify_onesenough_session(session.short_code, state_version=session.state_version)
-    return Response(
-        {
-            "player": _player_payload(session, player),
-            "player_secret": str(player.player_secret),
-            "session_code": session.short_code,
-            "state_version": session.state_version,
-        },
-        status=status.HTTP_201_CREATED,
-    )
+    body = {
+        "player": _player_payload(session, player),
+        "player_secret": str(player.player_secret),
+        "session_code": session.short_code,
+        "state_version": session.state_version,
+    }
+    if user is not None and session.owner_id == user.id:
+        body["host_secret"] = str(session.host_secret)
+    return Response(body, status=status.HTTP_201_CREATED)
 
 
 @api_view(["GET"])

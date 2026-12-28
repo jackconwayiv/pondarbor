@@ -9,12 +9,20 @@ import "./onesenough.css";
 export function OnesEnoughShell({
   children,
   maxW = "lg",
+  tv = false,
 }: {
   children: ReactNode;
   maxW?: BoxProps["maxW"];
+  tv?: boolean;
 }) {
   return (
-    <Stack flex="1" minH="full" gap="0" className="onesenough-court" {...fullBleedStackProps}>
+    <Stack
+      flex="1"
+      minH="full"
+      gap="0"
+      className={`onesenough-court${tv ? " onesenough-court--tv" : ""}`}
+      {...fullBleedStackProps}
+    >
       <Box
         flex="1"
         className="onesenough-court__canvas"

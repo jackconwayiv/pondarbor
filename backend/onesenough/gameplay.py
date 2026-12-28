@@ -195,6 +195,7 @@ def start_game(session: OnesEnoughSession, players: list[OnesEnoughPlayer]) -> b
     session.is_exhibition = exhibition
     state: dict = {
         "host_player_id": prev.get("host_player_id"),
+        "tv_hosted": bool(prev.get("tv_hosted") or session.tv_hosted),
         "round": 0,
         "round_count": session.round_count,
         "guesses_per_player": constants.guesses_per_player(table_size),
@@ -542,8 +543,9 @@ def _last_round(state: dict) -> dict | None:
 
 
 def public_state(session: OnesEnoughSession, players: list[OnesEnoughPlayer]) -> dict:
-    """Shared view. Never exposes the secret word or clue text for the round in progress;
-    past rounds are revealed through `last_round` / `history` once scored."""
+    """Shared view. Never exposes the secret word for the round in progress.
+    Surviving clue words are public only while the guesser is guessing.
+    Past rounds are revealed through `last_round` / `history` once scored."""
     state = dict(session.state or {})
     status = session.status
     active = active_players(players, status)
@@ -615,6 +617,14 @@ def public_state(session: OnesEnoughSession, players: list[OnesEnoughPlayer]) ->
         "clue_count": len(state.get("clues") or []) if status != Status.LOBBY else 0,
         "guess_yes": tally["yes"],
         "guess_no": tally["no"],
+        # Surviving clue words are public only while the guesser is guessing. No authors.
+        "remaining_clues": (
+            [{"clue_id": int(c["clue_id"]), "text": c["text"]} for c in surviving_clues(state)]
+            if status == Status.GUESSING
+            else []
+        ),
+        "tv_hosted": bool(session.tv_hosted or state.get("tv_hosted")),
+        "tv_connected": int(session.tv_connection_count or 0) > 0,
         "vote_lock_threshold": constants.vote_lock_threshold(
             exhibition=bool(state.get("exhibition") or session.is_exhibition)
         ),

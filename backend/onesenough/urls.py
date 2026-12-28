@@ -15,6 +15,7 @@ from onesenough.views import (
     health,
     join_session,
     list_my_sessions,
+    rejoin_session,
     my_lifetime_stats,
     propose_secret_word,
     propose_secret_word_in_game,
@@ -44,6 +45,7 @@ urlpatterns = [
     path("sessions/<str:code>/resume-host/", resume_host_session),
     path("sessions/<str:code>/", session_state),
     path("sessions/<str:code>/join/", join_session),
+    path("sessions/<str:code>/rejoin/", rejoin_session),
     path("sessions/<str:code>/hand/", hand_state),
     path("sessions/<str:code>/action/", session_action),
 ]

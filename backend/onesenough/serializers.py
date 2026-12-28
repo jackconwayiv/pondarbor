@@ -50,6 +50,7 @@ class _DisplayNameMixin:
 
 class CreateSessionSerializer(_DisplayNameMixin, serializers.Serializer):
     display_name = serializers.CharField(max_length=40, required=False, allow_blank=True)
+    tv_hosted = serializers.BooleanField(required=False, default=False)
 
     def validate_display_name(self, value: str) -> str:
         if not (value or "").strip():
@@ -151,6 +152,8 @@ class OnesEnoughSessionPublicSerializer(serializers.Serializer):
             "standard_min_players": constants.STANDARD_MIN_PLAYERS,
             "max_players": constants.MAX_PLAYERS,
             "is_exhibition": bool(instance.is_exhibition),
+            "tv_hosted": bool(instance.tv_hosted),
+            "tv_connected": int(instance.tv_connection_count or 0) > 0,
             "players": OnesEnoughPlayerSerializer(players, many=True, context=ctx).data,
             "state": public_state(instance, players),
             "created_at": instance.created_at,

@@ -119,7 +119,7 @@ export function getBreadcrumbItems(
   }
 
   if (p === "/onesenough" || p.startsWith("/onesenough/")) {
-    if (p.startsWith("/onesenough/play/")) {
+    if (p.startsWith("/onesenough/play/") || p.startsWith("/onesenough/tv/")) {
       return null;
     }
     const onesEnough = { label: "One's Enough", to: "/onesenough" };
@@ -128,6 +128,9 @@ export function getBreadcrumbItems(
     }
     if (p.startsWith("/onesenough/lobby/")) {
       return [HOME, onesEnough, { label: "Lobby" }];
+    }
+    if (p.startsWith("/onesenough/join/")) {
+      return [HOME, onesEnough, { label: "Join" }];
     }
     return [HOME, { label: "One's Enough" }];
   }

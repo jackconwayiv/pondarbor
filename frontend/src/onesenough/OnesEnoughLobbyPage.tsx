@@ -1,15 +1,14 @@
 import { Box, Heading, HStack, SimpleGrid, Stack, Text } from "@chakra-ui/react";
-import { useMemo, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 
 import PondButton from "../PondButton";
+import { useIsMobile } from "../responsive";
 import { APP_TEXT_SIZES } from "../theme/typography";
 import {
   OnesEnoughRoomNotFoundError,
   OnesEnoughSeatNotFoundError,
   clearPlayerToken,
-  loadHostToken,
-  loadPlayerToken,
   postOnesEnoughAction,
 } from "./api";
 import {
@@ -20,14 +19,15 @@ import {
   OnesEnoughShell,
 } from "./OnesEnoughBits";
 import type { OnesEnoughAction, OnesEnoughSessionState } from "./types";
+import { useOnesEnoughSeatTokens } from "./useOnesEnoughSeatTokens";
 import { useOnesEnoughSessionSync } from "./useOnesEnoughSessionSync";
 
 export default function OnesEnoughLobbyPage() {
   const navigate = useNavigate();
   const { code = "" } = useParams();
   const roomCode = code.toUpperCase();
-  const playerToken = useMemo(() => loadPlayerToken(roomCode), [roomCode]);
-  const hostToken = useMemo(() => loadHostToken(roomCode), [roomCode]);
+  const { playerToken, hostToken, reclaiming } = useOnesEnoughSeatTokens(roomCode);
+  const isMobile = useIsMobile();
   const [session, setSession] = useState<OnesEnoughSessionState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [fatal, setFatal] = useState<string | null>(null);
@@ -83,6 +83,16 @@ export default function OnesEnoughLobbyPage() {
     }
   }
 
+  if (reclaiming) {
+    return (
+      <OnesEnoughShell>
+        <OnesEnoughCard>
+          <Text fontSize={APP_TEXT_SIZES.body}>Looking for your seat…</Text>
+        </OnesEnoughCard>
+      </OnesEnoughShell>
+    );
+  }
+
   if (!playerToken || fatal) {
     return (
       <OnesEnoughShell>
@@ -91,8 +101,13 @@ export default function OnesEnoughLobbyPage() {
             <Heading size="md">Room {roomCode}</Heading>
             <Text fontSize={APP_TEXT_SIZES.body}>
               {fatal ??
-                "This device doesn't have a seat in this room. Join with the room code or resume from My games."}
+                "This device doesn't have a seat in this room. Join with the room code, sign in if you already have a seat, or go back to One's Enough and tap Resume."}
             </Text>
+            {!isMobile && !fatal && session && session.status !== "ended" && !session.tv_connected ? (
+              <PondButton alignSelf="flex-start" onClick={() => navigate(`/onesenough/tv/${roomCode}`)}>
+                Open TV scoreboard
+              </PondButton>
+            ) : null}
             <PondButton alignSelf="flex-start" onClick={() => navigate("/onesenough")}>
               Back to One&apos;s Enough
             </PondButton>
@@ -213,6 +228,16 @@ export default function OnesEnoughLobbyPage() {
       </OnesEnoughCard>
 
       <OnesEnoughError message={error} />
+
+      {!isMobile && session && session.status !== "ended" && !session.tv_connected ? (
+        <PondButton
+          alignSelf="flex-start"
+          variant="outline"
+          onClick={() => navigate(`/onesenough/tv/${roomCode}`)}
+        >
+          Open TV scoreboard
+        </PondButton>
+      ) : null}
 
       <HStack gap="2" flexWrap="wrap">
         {isHost ? (
